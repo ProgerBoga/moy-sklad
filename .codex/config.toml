@@ -1,0 +1,4 @@
+[agents]
+enabled = true
+# Лимит открытых потоков субагентов в одной сессии, без основного агента.
+max_concurrent_threads_per_session = 6

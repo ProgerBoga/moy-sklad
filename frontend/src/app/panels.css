@@ -1,0 +1,70 @@
+.table-heading {gap:12px;padding:17px 22px 15px;flex-wrap:wrap}
+.table-heading button {margin-right:-9px;font-weight:550}
+table {border-collapse:collapse;width:100%;text-align:left;white-space:nowrap;font-size:13px}
+th,td {padding:13px 15px;border-top:1px solid #ecf0f5;font-weight:470}
+th {background:#f9fafc;font-size:12px;font-weight:520;color:#6b7b92;position:sticky;top:0;z-index:1}
+th:first-child,td:first-child {padding-left:23px;width:18%}
+th:last-child,td:last-child {width:5%;padding-right:23px}
+td:last-child svg {margin-left:auto}
+tbody tr {cursor:pointer;transition:background .16s}
+tbody tr:hover {background:#f8fbff}
+tbody tr:last-child td:first-child {border-bottom-left-radius:16px}
+tbody tr:last-child td:last-child {border-bottom-right-radius:16px}
+.amount {text-align:right;font-variant-numeric:tabular-nums}
+td.amount {font-weight:600;font-size:14px}
+.order-link {color:var(--blue);font-weight:570}
+.order-link:hover {text-decoration:underline}
+.status {display:inline-flex;align-items:center;font-size:12px;font-weight:540;gap:6px;white-space:nowrap;padding:4px 10px;border-radius:20px;line-height:1.35;color:var(--label);background:var(--light)}
+.status:before {content:"";width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.data-row {display:flex;align-items:center;gap:20px;justify-content:space-between;padding:18px 22px;width:100%;text-align:left;overflow-wrap:anywhere}
+.data-row>:first-child {flex:1}
+.data-row:last-child {border-radius:0 0 16px 16px}
+.data-row:first-child {border-top-left-radius:16px;border-top-right-radius:16px}
+button.data-row:hover,.finder button:hover {background:#f7faff;color:var(--blue)}
+.filters {display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.filters :is(input:not([type=checkbox]),select),.finder input,.order-form :is(input,select) {border:1px solid #d5dfea;border-radius:9px;height:40px;padding-inline:12px;color:#293d56;background:#fff;font-weight:450}
+.filters input[type=checkbox] {width:17px;height:17px;accent-color:var(--blue)}
+.filters label {cursor:pointer}
+.empty {text-align:center;display:grid;place-items:center;gap:6px;color:var(--muted);padding:56px 10px}
+.empty strong {font-size:16px;color:var(--ink);margin-top:5px}
+.overlay,.sheet {position:fixed;inset:0;z-index:10}
+.overlay {background:rgb(17 33 58 / .28);animation:fade .2s}
+.sheet {left:auto;overflow:auto;overscroll-behavior:contain;background:white;width:min(456px,96vw);box-shadow:-10px 0 50px #18376b20;padding:0 26px 26px;animation:slide .28s cubic-bezier(.15,.83,.3,1)}
+.sheet-head {display:flex;justify-content:space-between;align-items:center;padding:20px 0;border-bottom:1px solid var(--line);margin-bottom:22px}
+.sheet-head h2 {font-size:22px}
+.sheet-head button {margin-right:-7px}
+.details {overflow-wrap:anywhere}
+.details dl {display:grid;grid-template-columns:1fr 1.2fr;gap:14px;margin:20px 0}
+.details dt {color:var(--muted)}
+.details dd {font-weight:550;text-align:right}
+.details h3,.order-form h3 {border-top:1px solid var(--line);padding-top:18px}
+.details p {margin:20px 0}
+.sheet .note {background:#eef5ff;padding:14px 16px;border-radius:10px;color:#295087;line-height:1.65;font-size:14px;margin-top:24px}
+.finder input,.order-form input,.order-form select {width:100%}
+.finder h3 {margin:20px 0 9px}
+.finder button {display:flex;width:100%;align-items:center;justify-content:space-between;text-align:left;gap:10px;overflow-wrap:anywhere;padding:12px 0;border-bottom:1px solid #f1f3f6}
+.order-form {display:grid;gap:18px}
+.order-form label {display:grid;gap:7px;font-weight:550}
+@media(max-width:1050px){
+  td,th {padding-inline:9px}
+  th:first-child,td:first-child {width:auto;padding-left:17px}
+  th:last-child,td:last-child {padding-right:15px}
+}
+@media(max-width:735px){
+  .table-heading {padding:12px 15px}
+  .table-heading button {gap:4px;font-size:12px}
+  .data-row {gap:8px;align-items:start;flex-wrap:wrap;padding:16px}
+  .data-row>:first-child {min-width:100%}
+  .filters {width:100%}
+  .filters :is(input:not([type=checkbox]),select) {width:100%}
+  .sheet {padding-inline:18px}
+  table,tbody,tr,td {display:block}
+  table {white-space:normal}
+  table thead,.optional,td:last-child {display:none}
+  tbody tr {display:grid;grid-template-columns:1fr auto;align-items:center;border-top:1px solid var(--line);gap:5px 8px;padding:14px 15px}
+  tbody td,tbody td:first-child {padding:0;border:none;font-size:12px;overflow-wrap:anywhere}
+  td:nth-child(2) {grid-area:2/1}
+  td.amount {grid-area:1/2;font-size:13px}
+  td:nth-child(4) {text-align:right}
+  .status {font-size:11px;padding:3px 7px}
+}

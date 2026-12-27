@@ -1,0 +1,115 @@
+name: moy-sklad
+
+x-db-connection: &db-connection
+  POSTGRES_HOST: db
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER: postgres
+      # Тайм-аут pg_ctl для временного сервера во время первого initdb.
+      PGCTLTIMEOUT: "600"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      MIGRATE_PASSWORD: ${MIGRATE_PASSWORD:?Set MIGRATE_PASSWORD in .env}
+      API_PASSWORD: ${API_PASSWORD:?Set API_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
+    networks: [database]
+    healthcheck:
+      # Во время инициализации PostgreSQL принимает соединения только через сокет.
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      # Первый initdb в WSL может занять несколько минут. Успех учитывается сразу.
+      start_period: 7m
+      interval: 5s
+      timeout: 10s
+      retries: 12
+
+  migrate:
+    build: ./backend
+    image: &backend-image ${COMPOSE_PROJECT_NAME}-backend:local
+    pull_policy: never
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      <<: *db-connection
+      POSTGRES_USER: moy_sklad_migrate
+      POSTGRES_PASSWORD: ${MIGRATE_PASSWORD:?Set MIGRATE_PASSWORD in .env}
+    networks: [database]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    image: *backend-image
+    pull_policy: never
+    environment:
+      <<: *db-connection
+      POSTGRES_USER: moy_sklad_api
+      POSTGRES_PASSWORD: ${API_PASSWORD:?Set API_PASSWORD in .env}
+    networks: [entry, database]
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import http.client;
+          conn = http.client.HTTPConnection('127.0.0.1', 8000, timeout=4);
+          conn.request('GET', '/health/ready');
+          raise SystemExit(conn.getresponse().status != 200)
+      start_period: 2m
+      interval: 5s
+      timeout: 10s
+      retries: 12
+
+  web:
+    build: ./frontend
+    networks: [entry]
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:3000/')
+          .then(res => process.exit(res.ok ? 0 : 1))
+          .catch(() => process.exit(1))
+      start_period: 2m
+      interval: 5s
+      timeout: 10s
+      retries: 12
+
+  edge:
+    image: nginxinc/nginx-unprivileged:1.28-alpine
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [entry]
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+networks:
+  entry:
+  database:
+    internal: true
+
+volumes:
+  pgdata:
