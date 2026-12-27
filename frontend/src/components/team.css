@@ -1,0 +1,46 @@
+.team-panel,.team-member {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:14px;
+  overflow-wrap:anywhere;
+}
+.team-panel.order-form h3 {border:none;padding:0;font-size:17px;letter-spacing:-.025em}
+.team-panel > small,.team-panel #team-password-help {line-height:1.55}
+.team-panel .team-effect,.team-notice,.team-panel.order-form .team-identity {
+  border-radius:var(--control);
+  padding:13px 15px;
+}
+.team-panel.order-form .team-identity {background:var(--soft)}
+.team-panel .team-effect {
+  background:var(--tint);
+  color:var(--ink);
+  line-height:1.55;
+  font-size:14px;
+}
+.team-notice {
+  display:flex;
+  align-items:flex-start;
+  gap:8px;
+  color:var(--success);
+  background:color-mix(in srgb,var(--success) 6%,var(--surface));
+  font-weight:550;
+}
+.team-member {padding:16px}
+.team-member:focus-visible {outline-offset:1px}
+.team-actions,.team-identity {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.team-identity {row-gap:4px;justify-content:space-between}
+.team-identity strong {flex:1 1 124px;min-width:0;font-size:16px;letter-spacing:-.02em}
+.team-identity small {flex-basis:100%}
+.team-actions .button {min-height:42px;max-width:100%;padding-inline:12px;flex-grow:1}
+.team-member .team-actions {border-top:1px solid var(--line);padding-top:12px}
+.team-member .team-actions .button {font-size:13px;padding-inline:9px}
+.team-member:has(.status.shipped) .link-btn {color:var(--danger)}
+.team-member:has(.status.shipped) .link-btn:hover {background:color-mix(in srgb,var(--danger) 7%,var(--surface))}
+@media (prefers-reduced-motion:no-preference) {
+  .team-panel.order-form,.team-effect,.team-notice {animation:enter var(--panel-motion) var(--ease)}
+}
+@media (max-width:440px) {
+  .team-actions .button {width:100%;min-height:44px}
+  .team-member {padding:14px;gap:12px}
+  .team-panel input {font-size:16px}
+}

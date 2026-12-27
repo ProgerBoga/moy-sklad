@@ -1,10 +1,14 @@
 from fastapi import APIRouter, FastAPI, Response, status
 
-from app import db
+from app import access, db, staff, warehouse
 
 app = FastAPI(title="Мой склад", openapi_url=None, docs_url=None, redoc_url=None)
 
 api_v1 = APIRouter(prefix="/api/v1")
+access.install_handlers(app)
+api_v1.include_router(access.router)
+api_v1.include_router(staff.router)
+api_v1.include_router(warehouse.router)
 app.include_router(api_v1)
 
 

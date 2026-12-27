@@ -38,15 +38,17 @@ const history = [
   53,82,113,74,108,85,151,76,134,103,179,128,174.6,today / 1000,
 ].map(n => Math.round(n * 1000));
 
-export function SalesChart({ date }: { date: Date }) {
+export function SalesChart({ date, todayTotal = today }: { date: Date; todayTotal?: number }) {
   const [days, setDays] = useState(7);
   const [point, setPoint] = useState<number | null>(null);
-  const current = history.slice(-days);
+  const current = [...history.slice(-days, -1), todayTotal];
   const previous = history.slice(-2 * days, -days);
-  const path = line(current, 600, 200, 200000);
+  const step = Math.ceil(Math.max(...current, ...previous) / 40000) * 10000;
+  const max = step * 4;
+  const path = line(current, 600, 200, max);
   const index = point ?? days - 1;
   const x = index / (days - 1) * 100;
-  const y = 100 - current[index] / 2000;
+  const y = 100 - current[index] / max * 100;
   const label = (i: number) => {
     const d = new Date(date);
     d.setUTCDate(d.getUTCDate() + i + 1 - days);
@@ -66,16 +68,16 @@ export function SalesChart({ date }: { date: Date }) {
     </div>
     <div className="legend"><span>Текущий период</span><span>Прошлый период</span></div>
     <div className="graph" key={days}>
-      {[200,150,100,50,0].map((n, i) => <div key={n} className="gridline" style={{top: i * 25 + "%"}}>
-        <span>{n ? n + " тыс." : "0"}</span>
+      {[4,3,2,1,0].map((n, i) => <div key={n} className="gridline" style={{top: i * 25 + "%"}}>
+        <span>{n ? n * step / 1000 + " тыс." : "0"}</span>
       </div>)}
       <svg viewBox="0 0 600 200" preserveAspectRatio="none" aria-hidden="true">
         <defs><linearGradient id="sales" x2="0" y2="1">
-          <stop stopColor="#377bff" stopOpacity=".23"/><stop offset="1" stopColor="#377bff" stopOpacity=".012"/>
+          <stop stopColor="var(--accent)" stopOpacity=".23"/><stop offset="1" stopColor="var(--accent)" stopOpacity=".012"/>
         </linearGradient></defs>
         <path d={path + " V200H0Z"} fill="url(#sales)" />
-        <path d={line(previous, 600, 200, 200000)} fill="none" vectorEffect="non-scaling-stroke" stroke="#a9bcdc" strokeWidth="2.2" strokeDasharray="5 6" strokeLinecap="round" />
-        <path d={path} fill="none" vectorEffect="non-scaling-stroke" stroke="#296aff" strokeWidth="3" strokeLinecap="round" />
+        <path d={line(previous, 600, 200, max)} fill="none" vectorEffect="non-scaling-stroke" stroke="var(--previous)" strokeWidth="2.2" strokeDasharray="5 6" strokeLinecap="round" />
+        <path d={path} fill="none" vectorEffect="non-scaling-stroke" stroke="var(--plot)" strokeWidth="3" strokeLinecap="round" />
       </svg>
       {Array.from({ length: 7 }, (_, i) => {
         const pos = Math.round(i * (days - 1) / 6);

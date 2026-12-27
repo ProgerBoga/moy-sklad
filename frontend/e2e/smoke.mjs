@@ -146,3 +146,62 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     assert.deepEqual(errors, []);
   });
 }
+
+for (const width of [1440,390]) {
+  test("Выдача, оплата, расход и приёмка · " + width, async t => {
+    const page = await browser.newPage({viewport:{width,height:844},baseURL,locale:"ru-RU"});
+    t.after(() => page.close());
+    page.setDefaultTimeout(7500);
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
+    const button = (name, root = page) => root.getByRole("button",{name,exact:true});
+    const card = page.getByRole("dialog");
+    await page.goto("/");
+    await button("Выдать товар").click();
+    await page.getByRole("button",{name:/Морозов/}).click();
+    await button("Выдать товар",card).click();
+    const amount = card.getByRole("spinbutton");
+    await amount.fill("4");
+    await button("Подтвердить выдачу",card).click();
+    await card.getByRole("alert").waitFor();
+    await amount.fill("3");
+    await button("Подтвердить выдачу",card).click();
+    await button("Принять оплату",card).click();
+    assert.equal(await amount.inputValue(),"450");
+    await button("Подтвердить оплату",card).click();
+    await card.getByText("Заказ выдан и оплачен").waitFor();
+    await page.keyboard.press("Escape");
+    await checkWidth(page,"Отгрузки");
+    await page.goto("/money");
+    await page.getByText("178 200 ₽",{exact:true}).first().waitFor();
+    await button("Добавить расход").click();
+    await page.getByLabel("На что потратили").fill("Доставка");
+    await page.getByLabel("Сумма, ₽").fill("200");
+    await button("Записать расход").click();
+    await button("Подтвердить расход").click();
+    await page.getByText("178 000 ₽",{exact:true}).waitFor();
+    await checkWidth(page,"Деньги");
+    await page.goto("/purchases");
+    await button("Принять поставку").first().click();
+    await button("Подтвердить приёмку").click();
+    await button("Проверить остаток").click();
+    await page.getByText(/На складе 382/).waitFor();
+    await page.getByText(/Доступно 313/).waitFor();
+    await button("Новый заказ").click();
+    await card.getByLabel("Клиент").fill("Учебный заказ");
+    await button("Сохранить черновик",card).click();
+    await button("Зарезервировать товар",card).click();
+    await button("Заказ собран",card).click();
+    await button("Выдать товар",card).click();
+    await button("Подтвердить выдачу",card).click();
+    await button("Принять оплату",card).click();
+    await button("Подтвердить оплату",card).click();
+    await card.getByText("Заказ выдан и оплачен").waitFor();
+    await button("Закрыть",card).click();
+    await page.reload();
+    await page.getByText(/На складе 381/).waitFor();
+    await checkWidth(page,"Остатки");
+    assert.deepEqual(errors,[]);
+  });
+}

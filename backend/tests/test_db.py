@@ -98,3 +98,28 @@ def test_baseline_offline_sql(monkeypatch: pytest.MonkeyPatch) -> None:
         config.output_buffer = output
         command.downgrade(config, "0001_baseline:base", sql=True)
         assert "DELETE FROM public.alembic_version" in output.getvalue()
+
+
+def test_access_migration_offline_sql(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("POSTGRES_PASSWORD", raising=False)
+    output = StringIO()
+    config = Config(str(db.ALEMBIC_INI), output_buffer=output)
+    with patch("logging.config.fileConfig"):
+        command.upgrade(config, "0001_baseline:0002_access", sql=True)
+        upgrade = output.getvalue()
+        assert "CREATE TRIGGER guard_account" in upgrade
+        assert (
+            "GRANT INSERT, UPDATE (revoked_at) ON public.user_session TO moy_sklad_api" in upgrade
+        )
+        assert "INSERT INTO public.app_user" not in upgrade
+
+        config.output_buffer = output = StringIO()
+        command.downgrade(config, "0002_access:0001_baseline", sql=True)
+        downgrade = output.getvalue()
+        assert downgrade.index("DROP TABLE public.user_session") < downgrade.index(
+            "DROP TABLE public.app_user"
+        )
+        assert "DROP FUNCTION public.guard_account()" in downgrade
+        for table in ("app_user", "user_session", "login_limit"):
+            assert f"CREATE TABLE public.{table} (" in upgrade
+            assert f"DROP TABLE public.{table}" in downgrade

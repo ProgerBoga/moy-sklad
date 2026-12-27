@@ -1,20 +1,29 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import Image from "next/image";
+import { Brand } from "./ui/brand";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
-  ArrowDownToLine, Bell, Boxes, ChartNoAxesCombined, ChevronDown, ChevronRight,
+  ArrowDownToLine, Bell, BookOpen, Boxes, ChartNoAxesCombined, ChevronDown, ChevronRight,
   ClipboardCheck, Ellipsis, FileText, Info, LayoutDashboard, Menu, PanelLeft,
-  Plus, Search, ShoppingCart, Truck, Users, Wallet, Warehouse, X,
+  History as HistoryIcon, ListChecks, LogOut, Plus, RefreshCw, Search, ShoppingCart, UserRoundCog, Truck, Users, Wallet, Warehouse, X,
 } from "lucide-react";
 import { Button } from "./ui/button";
-import { Attention, Overview, type Navigate } from "./overview";
+import { Attention, Overview, hasAlerts, type Navigate } from "./overview";
 import { Details, Empty, NewOrder, OrderTable } from "./orders";
 import { SectionView } from "./sections";
-import { match, orderNumber, orders, sections, stock, type Section, type Order } from "@/lib/demo";
+import { match, orderNumber, sections, stock, type Section, type Order } from "@/lib/demo";
 
+import { replay, remainingTasks, type Operation } from "@/lib/day";
+
+import { Login, type Live } from "./login";
+import { Team } from "./team";
+import { Guide } from "./guide";
+import { Assignments, MyTasks } from "./tasks";
+import { Correction, History } from "./history";
+import "./work.css";
+const storageKey = "warehouse-demo-v1";
 const primary = [
   ["today", LayoutDashboard], ["stock", Boxes], ["purchases", ArrowDownToLine],
   ["orders", ShoppingCart], ["money", Wallet],
@@ -22,13 +31,14 @@ const primary = [
 const pinned = [["deliveries", Truck], ["tasks", ClipboardCheck], ["partners", Users]] as const;
 const extra = [["documents", FileText], ["reports", ChartNoAxesCombined]] as const;
 const titles = { search: "Поиск", profile: "Мой профиль", alerts: "Уведомления",
+  team: "Сотрудники", guide: "Как пользоваться", history: "История операций", adjust: "Исправить остаток", assign:"Поручения",
   create: "Новый заказ", menu: "Разделы", demo: "Деморежим" };
 type Panel = keyof typeof titles | Order;
 
-function Finder({ items, show, go }: { items: Order[]; show: (o: Order) => void; go: Navigate }) {
+function Finder({ items, show, go, inventory }: { inventory: typeof stock; items: Order[]; show: (o: Order) => void; go: Navigate }) {
   const [q,setQ] = useState("");
   const found = items.filter(o => match(q, orderNumber(o.id), o.id, o.customer));
-  const products = stock.filter(p => match(q, p.title, p.sku));
+  const products = inventory.filter(p => match(q, p.title, p.sku));
   return <div className="finder">
     <input aria-label="Поиск по складу" placeholder="Номер заказа, клиент или товар" value={q} onChange={e => setQ(e.target.value)}/>
     {!found.length && !products.length && <Empty/>}
@@ -39,7 +49,56 @@ function Finder({ items, show, go }: { items: Order[]; show: (o: Order) => void;
   </div>;
 }
 
-export function Workspace({ section, day }: { section: Section; day: string }) {
+type PageProps = {section: Section; day: string};
+export function Workspace(props: PageProps) {
+  return process.env.NEXT_PUBLIC_SKLAD_DEMO !== "1" || process.env.NEXT_PUBLIC_SKLAD_LIVE === "1"
+    ? <Login<PageProps> page={props} screen={WorkspaceBody}/>
+    : <WorkspaceBody {...props}/>;
+}
+
+function Updates({account}:{account:Live}) {
+  if (!account.notice) return null;
+  return <div className="update-bar" role="status">{account.notice}
+    <Button size="sm" variant="outline" onClick={()=>location.reload()}><RefreshCw size={16}/>Обновить</Button>
+  </div>;
+}
+
+function Employee({account}:{account:Live}) {
+  return <div className="worker-shell">
+    <header><Brand/><strong>{account.user.displayName}<small>Сотрудник</small></strong>
+      <Button variant="outline" onClick={account.logout}><LogOut size={17}/>Выйти</Button>
+    </header>
+    <main>
+      <div className="heading"><h1>Мои поручения</h1>
+        <Button variant="outline" onClick={()=>location.reload()}><RefreshCw size={16}/>Обновить список</Button>
+      </div>
+      <div className="view">
+        <Updates account={account}/>
+        <MyTasks account={account}/>
+        <Dialog.Root>
+          <Dialog.Trigger asChild><Button variant="link"><BookOpen size={18}/>Как пользоваться</Button></Dialog.Trigger>
+          <Dialog.Portal>
+            <Dialog.Overlay className="overlay"/>
+            <Dialog.Content className="sheet" aria-describedby={undefined}>
+              <div className="sheet-head"><Dialog.Title>Как пользоваться</Dialog.Title>
+                <Dialog.Close asChild><Button variant="ghost" size="icon" aria-label="Закрыть"><X size={21}/></Button></Dialog.Close>
+              </div>
+              <Guide worker/>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      </div>
+    </main>
+  </div>;
+}
+
+function WorkspaceBody(props:PageProps & {account?:Live}) {
+  return props.account?.user.role==="worker"?<Employee account={props.account}/>:<Dashboard {...props}/>;
+}
+
+function Dashboard({section, day, account}:PageProps & {account?:Live}) {
+  const live = !!account;
+  const name = account?.user.displayName ?? "Алексей Смирнов";
   const path = usePathname();
   const key = path.slice(1).replace(/\/$/, "") || "today";
   const active = Object.hasOwn(sections, key) ? key as Section : section;
@@ -47,18 +106,72 @@ export function Workspace({ section, day }: { section: Section; day: string }) {
   const [expanded, setExpanded] = useState(extra.some(([id]) => id === active));
   const [panel,setPanel] = useState<Panel | null>(null);
   const [drafts,setDrafts] = useState<Order[]>([]);
-  const [selection,setSelection] = useState({ filter: "", revision: 0 });
-  const [seen,setSeen] = useState(false);
+  const [selection,setSelection] = useState({ filter: "", lowOnly: false, revision: 0 });
+  const [seen,setSeen] = useState("");
   const trigger = useRef<HTMLElement | null>(null);
-  const items = [...drafts, ...orders];
-  const date = new Date(day);
+  const [log, setLog] = useState<Operation[]>([]);
+  const [warning, setWarning] = useState("");
+  const [reset, setReset] = useState(false);
+  const demo = useMemo(() => live ? null : replay(log), [log,live]);
+  const { inventory, items: saved, received, expenses } = account?.data ?? demo!;
+  const items = [...drafts, ...saved];
+  const openTasks = live ? [] : remainingTasks(saved, received);
+  const alertKey = JSON.stringify(inventory.filter(p => p.onHand-p.reserved < p.min).map(p => [p.sku,p.onHand-p.reserved]));
+  const summary = { live, items, inventory, received, taskCount: openTasks.length,
+    expense: expenses.reduce((sum, e) => sum + e.amount, 0) };
+  const selected = typeof panel === "object" && panel ? items.find(o => o.id === panel.id) : null;
+
+  useEffect(() => {
+    if (live) return;
+    const restoreDay = () => {
+      try {
+        const history = JSON.parse(sessionStorage.getItem(storageKey) ?? "[]");
+        if (!Array.isArray(history)) throw new Error();
+        replay(history);
+        setLog(history);
+      } catch {
+        setWarning("Не удалось восстановить учебный день. Открыты исходные примеры.");
+      }
+    };
+    restoreDay();
+  }, [live]);
+
+  function saveDay(next: Operation[]) {
+    setLog(next);
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify(next));
+      setWarning("");
+    } catch {
+      setWarning("Браузер запретил сохранение. При обновлении изменения могут исчезнуть.");
+    }
+  }
+
+  async function record(operation: Operation) {
+    if (account) {
+      switch (operation.kind) {
+        case "reserve": case "pick": case "ready":
+          return account.send({kind:operation.kind,id:operation.id});
+        default: return account.send(operation);
+      }
+    }
+    const next = [...log, operation];
+    try {
+      replay(next);
+      saveDay(next);
+      if (operation.kind === "reserve") setDrafts(drafts.filter(o => o.id !== operation.id));
+      return "";
+    } catch (error) {
+      return error instanceof Error ? error.message : "Проверьте данные.";
+    }
+  }
+  const date = live ? new Date() : new Date(day);
   function open(p: Panel) {
     if (!panel && document.activeElement instanceof HTMLElement) trigger.current = document.activeElement;
-    setPanel(p);
+    setReset(false); setPanel(p);
   }
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "k" || e.code === "KeyK")) {
         e.preventDefault();
         if (document.activeElement instanceof HTMLElement && !document.querySelector('[role="dialog"]'))
           trigger.current = document.activeElement;
@@ -67,7 +180,7 @@ export function Workspace({ section, day }: { section: Section; day: string }) {
     }
     const restore = () => {
       setPanel(null);
-      setSelection(prev => ({ filter: "", revision: prev.revision + 1 }));
+      setSelection(prev => ({ filter: "", lowOnly: false, revision: prev.revision + 1 }));
     };
     window.addEventListener("keydown", shortcut);
     window.addEventListener("popstate", restore);
@@ -76,95 +189,147 @@ export function Workspace({ section, day }: { section: Section; day: string }) {
       window.removeEventListener("popstate", restore);
     };
   }, []);
-  const go: Navigate = (to, q = "") => {
+  const go: Navigate = (to, q = "", lowOnly = false) => {
     if (active !== to) window.history.pushState(null, "", to === "today" ? "/" : "/" + to);
     // Reopen the result even if the user manually changed the same stock filter.
-    setSelection(prev => ({ filter: q, revision: prev.revision + 1 }));
+    setSelection(prev => ({ filter: q, lowOnly, revision: prev.revision + 1 }));
     setPanel(null);
     window.scrollTo(0,0);
   };
   function navLink([to,Icon]: readonly [Section, typeof Boxes]) {
-    return <a key={to} href={to === "today" ? "/" : "/" + to} title={sections[to]}
+    return <a key={to} href={to === "today" ? "/" : "/" + to} title={sections[to]} aria-label={sections[to]}
       onClick={e => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault(); go(to);
       }} aria-current={active === to ? "page" : undefined}>
-      <Icon/><span>{sections[to]}</span>{to === "tasks" && <b>3</b>}
+      <Icon/><span>{sections[to]}</span>{to === "tasks" && openTasks.length > 0 && <b>{openTasks.length}</b>}
     </a>;
   }
+  function tool(id:"team"|"guide"|"assign"|"history"|"adjust",Icon:typeof Boxes) {
+    return <button aria-label={titles[id]} title={titles[id]} onClick={()=>open(id)}><Icon/><span>{titles[id]}</span></button>;
+  }
   const nav = <nav aria-label="Разделы">
+    <h3>Основное</h3>
     {primary.map(navLink)}
     <button className="more" aria-expanded={expanded} onClick={() => {
       if (compact) setCompact(false);
       setExpanded(!expanded);
-    }} title="Ещё"><Ellipsis/><span>Ещё</span><ChevronDown/></button>
+    }} aria-label="Ещё" title="Ещё"><Ellipsis/><span>Ещё</span><ChevronDown/></button>
     {expanded && extra.map(navLink)}
+    {live && expanded && tool("adjust",ListChecks)}
     <hr/><h3>Быстрый доступ</h3>
-    {pinned.map(navLink)}
+    {pinned.filter(([id]) => !live || id !== "tasks").map(navLink)}
+    {live && <>
+      {tool("assign",ClipboardCheck)}
+      {tool("history",HistoryIcon)}
+      <hr/><h3>Управление</h3>
+      {tool("team",UserRoundCog)}
+      {tool("guide",BookOpen)}
+    </>}
   </nav>;
   const show = (o: Order) => open(o);
   return <div className={compact ? "shell compact" : "shell"}>
+    <a className="skip" href="#workspace">К содержимому</a>
     <aside className="rail">
-      <div className="brand"><Image width={34} height={34} src="/mark.svg" alt="" priority/><span>Мой склад</span></div>
+      <Brand/>
       {nav}
-      <div className="rail-bottom">
-        <Image src="/warehouse.svg" width={208} height={130} alt="" className="drawing"/>
-        <button className="demo-link" onClick={() => open("demo")} title="О деморежиме">
+      {!live && <div className="rail-bottom">
+
+        <button className="demo-link" aria-label="Демо-данные" onClick={() => open("demo")} title="О деморежиме">
           <span className="demo-dot"/><span>Демо-данные</span><Info size={15}/>
         </button>
-      </div>
+      </div>}
     </aside>
     <div className="body">
       <header className="top">
-        <Button size="icon" variant="ghost" className="toggle" aria-label="Свернуть или развернуть меню" onClick={() => setCompact(!compact)}><PanelLeft size={20}/></Button>
+        <Button size="icon" variant="ghost" className="toggle" aria-expanded={!compact} aria-label="Свернуть или развернуть меню" onClick={() => setCompact(!compact)}><PanelLeft size={20}/></Button>
         <Button size="icon" variant="ghost" className="mobile-menu" aria-label="Открыть меню" onClick={() => open("menu")}><Menu size={23}/></Button>
         <div className="location"><Warehouse size={19}/>Основной склад</div>
-        <button className="global-search" aria-label="Поиск" onClick={() => open("search")}><Search size={18}/><span>Поиск</span><kbd>Ctrl K</kbd></button>
-        <Button className="bell" variant="ghost" size="icon" aria-label="Уведомления" onClick={() => { setSeen(true); open("alerts"); }}>
-          <Bell size={21}/>{!seen && <i/>}
+        {!live && <button className="demo-badge" onClick={()=>open("demo")}>Деморежим</button>}
+        <button className="global-search" aria-label="Поиск" aria-keyshortcuts="Control+k Meta+k" onClick={() => open("search")}><Search size={18}/><span>Поиск по складу</span><kbd>Ctrl K</kbd></button>
+        <Button className="bell" variant="ghost" size="icon" aria-label="Уведомления" onClick={() => { setSeen(alertKey); open("alerts"); }}>
+          <Bell size={21}/>{seen !== alertKey && hasAlerts(summary) && <i/>}
         </Button>
         <button className="profile" aria-label="Мой профиль" onClick={() => open("profile")}>
-          <span className="avatar">АС</span><span>Алексей Смирнов<small>Владелец</small></span><ChevronDown size={16}/>
+          <span className="avatar" aria-hidden="true">{name.split(" ").slice(0,2).map(s => s[0]).join("").toUpperCase()}</span><span><strong>{name}</strong><small>{live?"Администратор":"Владелец"}</small></span><ChevronDown size={16}/>
         </button>
+        {account && <Button className="exit" variant="outline" onClick={account.logout}><LogOut size={16}/>Выйти</Button>}
       </header>
-      <main>
-        <div className="heading">
+      <main id="workspace" tabIndex={-1}>
+        {active !== "today" && <div className="heading">
           <div className="title"><h1>{sections[active]}</h1>
-            {active === "today" && <time dateTime={day}>{date.toLocaleDateString("ru-RU", {weekday:"long", day:"numeric", month:"long", timeZone:"UTC"})}</time>}
           </div>
-          <Button className="new-order" onClick={() => open("create")}><Plus size={19}/>Новый заказ</Button>
-        </div>
-        <div className="view" key={active}>
+          {inventory.length ? <Button className="new-order" onClick={() => open("create")}>
+            <Plus size={18}/>Новый заказ
+          </Button> : active !== "stock" &&
+            <Button className="new-order" onClick={() => go("stock")}><Boxes size={18}/>К товарам</Button>}
+        </div>}
+        {account && <Updates account={account}/>}
+        {warning && <p role="alert" className="note">{warning}</p>}<div className="view" key={active}>
           {active === "today" ? <>
-            <Overview go={go} date={date}/>
-            <OrderTable items={items} show={show} more={() => go("orders")}/>
-          </> : <SectionView key={selection.revision} section={active} items={items} show={show} filter={selection.filter} go={go} date={date}/>}
+            <Overview {...summary} go={go} date={date} createOrder={()=>open("create")}/>
+            {items.length > 0 && <OrderTable selectedId={selected?.id} inventory={inventory} items={items} show={show} more={() => go("orders")}/>}
+          </> : account && active==="tasks" ? <section className="card task-card">
+            <Assignments account={account} team={()=>open("team")}/>
+          </section> : <SectionView selectedId={selected?.id} inventory={inventory} live={live} purchases={account?.data.purchases}
+            adjust={account && (()=>open("adjust"))}
+            createProduct={account && (data => account.send({kind:"product", ...data}))}
+            createPurchase={account && (data => account.send({kind:"purchase", ...data}))} received={received} expenses={expenses} openTasks={openTasks}
+            receive={index => record({ kind: "receive", index })}
+            addExpense={(title, amount) => record({ kind: "expense", title, amount })} key={selection.revision} section={active} items={items} show={show} filter={selection.filter} lowOnly={selection.lowOnly} go={go} date={date}/>}
         </div>
       </main>
     </div>
     <Dialog.Root open={panel !== null} onOpenChange={v => { if (!v) setPanel(null); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="overlay"/>
-        <Dialog.Content className="sheet" aria-describedby={undefined}
+        <Dialog.Content className={panel === "menu" ? "sheet menu-sheet" : "sheet"} aria-describedby={undefined}
           onOpenAutoFocus={e => {
             const input = document.querySelector<HTMLInputElement>(".sheet input");
             if (input) { e.preventDefault(); input.focus(); }
           }}
-          onCloseAutoFocus={e => { e.preventDefault(); trigger.current?.focus({preventScroll:true}); }}>
+          onCloseAutoFocus={e => {
+            e.preventDefault();
+            const target = trigger.current;
+            if (target?.isConnected && target !== document.body && target.getClientRects().length) target.focus({preventScroll:true});
+            else document.querySelector<HTMLElement>(".global-search")?.focus({preventScroll:true});
+          }}>
           <div className="sheet-head">
             <Dialog.Title>{panel && (typeof panel === "object" ? "Заказ " + orderNumber(panel.id) : titles[panel])}</Dialog.Title>
             <Dialog.Close asChild><Button variant="ghost" size="icon" aria-label="Закрыть"><X size={21}/></Button></Dialog.Close>
           </div>
           {panel === "menu" && nav}
-          {panel === "search" && <Finder items={items} show={show} go={go}/>}
-          {panel === "alerts" && <Attention go={go}/>}
-          {panel === "create" && <NewOrder id={items[0].id + 1} save={o => { setDrafts([o,...drafts]); show(o); }}/>}
-          {panel && typeof panel === "object" && <Details order={panel} remove={() => {
-            setDrafts(drafts.filter(o => o.id !== panel.id)); setPanel(null);
+          {account && panel==="team" && <Team account={account}/>}
+          {account && panel==="assign" && <Assignments account={account} team={()=>open("team")}/>}
+          {account && panel==="history" && <History account={account}/>}
+          {account && panel==="adjust" && <Correction account={account}/>}
+          {panel==="guide" && <Guide/>}
+          {panel === "search" && <Finder inventory={inventory} items={items} show={show} go={go}/>}
+          {panel === "alerts" && <Attention {...summary} go={go}/>}
+          {panel === "create" && <NewOrder inventory={inventory} live={live} id={Math.max(0,...items.map(o => o.id)) + 1} save={async o => {
+            if (account) return account.send({kind:"draft",customer:o.customer,product:o.product,count:o.count},
+              result => show(result.items[0]));
+            setDrafts([o,...drafts]); show(o); return "";
           }}/>}
-          {panel === "profile" && <div className="details"><h2>Алексей Смирнов</h2><p>Владелец · Основной склад</p></div>}
-          {(panel === "demo" || panel === "profile" || panel === "menu") &&
-            <p className="note">Демо-данные. Все имена и операции вымышлены. Черновики хранятся до перезагрузки страницы. Обмена с базой склада пока нет.</p>}
+          {selected && <Details inventory={inventory} live={live} key={selected.id} order={selected}
+            available={inventory[selected.product].onHand - inventory[selected.product].reserved}
+            act={(kind, amount) => kind === "reserve"
+              ? record({ kind, amount, id: selected.id, product: selected.product, customer: selected.customer })
+              : record({ kind, amount, id: selected.id })}
+            remove={async () => {
+            if (account) return account.send({kind:"delete",id:selected.id}, () => setPanel(null));
+            setDrafts(drafts.filter(o => o.id !== selected.id)); setPanel(null); return "";
+          }}/>}
+          {panel === "profile" && <div className="details"><h2>{name}</h2><p>{live?"Администратор":"Владелец"} · Основной склад</p>{account && <Button variant="outline" onClick={account.logout}>Выйти</Button>}</div>}
+          {!live && (panel === "demo" || panel === "profile" || panel === "menu") &&
+            <p className="note">Учебный склад. Используйте вымышленные данные. Подтверждённые действия сохраняются в этой вкладке до её закрытия. Черновики исчезают при обновлении страницы.</p>}
+          {!live && (panel === "demo" || panel === "profile" || panel === "menu") && <div className="details">
+            {reset ? <>
+              <p>Вернуть исходные примеры? Все ваши учебные операции и черновики в этой вкладке исчезнут.</p>
+              <Button onClick={() => { saveDay([]); setDrafts([]); setSeen(""); go("today"); }}>Вернуть исходные примеры</Button>
+              <Button variant="outline" onClick={() => setReset(false)}>Отмена</Button>
+            </> : <Button variant="outline" onClick={() => setReset(true)}>Начать учебный день заново</Button>}
+          </div>}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

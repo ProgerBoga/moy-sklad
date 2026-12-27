@@ -1,6 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="38" height="38" viewBox="0 0 38 38" fill="none">
-  <path d="M17.2 1.8a3.7 3.7 0 0 1 3.6 0L34.6 9.5 19 18.2 3.4 9.5z" fill="#508aff"/>
-  <path d="m2 12 15.6 8.7v16L3.8 29A3.5 3.5 0 0 1 2 25.9z" fill="#2462ff"/>
-  <path d="M36 12v13.9a3.5 3.5 0 0 1-1.8 3.1l-13.8 7.7v-16z" fill="#1544d1"/>
-  <path d="m10.5 5.55 15.7 8.66v6.8l3.6-2v-6.82L14.2 3.48z" fill="#fff" opacity=".92"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="42" viewBox="0 0 40 42" fill="none">
+  <defs>
+    <linearGradient id="l" x2="0.5" y2="1"><stop stop-color="#65ABFF"/><stop offset="1" stop-color="#3275F6"/></linearGradient>
+    <linearGradient id="r" x2="0.9" y2="1"><stop stop-color="#326EFF"/><stop offset="1" stop-color="#164DD1"/></linearGradient>
+  </defs>
+  <path fill="#90C4FF" d="M1.5 10 18.1 1a4 4 0 0 1 3.8 0L38.5 10 20 20Z"/>
+  <path fill="url(#l)" d="m1 12 18 9.7V41L3.1 32.4A4 4 0 0 1 1 28.9Z"/>
+  <path fill="url(#r)" d="m39 12-18 9.7V41l15.9-8.6a4 4 0 0 0 2.1-3.5Z"/>
+  <path fill="white" d="m8 6.5 5.2-2.8 18.4 10V23l-5.2 2.8v-9.3Z"/>
+  <path fill="white" d="m5 25 6 3.2v2.6l-6-3.2Z"/>
 </svg>

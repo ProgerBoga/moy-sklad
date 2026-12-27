@@ -2,6 +2,10 @@ import { notFound } from "next/navigation";
 import { sections, type Section } from "@/lib/demo";
 import { Workspace } from "@/components/workspace";
 
+export function generateStaticParams() {
+  return Object.keys(sections).map(key => ({ section: key === "today" ? [] : [key] }));
+}
+
 export default async function Page({ params }: { params: Promise<{ section?: string[] }> }) {
   const { section = [] } = await params;
   const key = section[0] ?? "today";

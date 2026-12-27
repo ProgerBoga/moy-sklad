@@ -1,0 +1,147 @@
+.order-filter {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+}
+.order-filter > svg {
+  color: var(--muted);
+  position: absolute;
+  left: 11px;
+  pointer-events: none;
+}
+.filters .order-filter :is(input:not([type=checkbox]), select) {
+  padding-left: 35px;
+  min-width: 0;
+  width: 100%;
+}
+.order-filter:focus-within > svg {color: var(--action)}
+@media (max-width: 735px) {
+  .order-filter {flex: 1 1 180px}
+}
+
+.order-details,
+.order-create {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.order-details:disabled button {opacity: .6; cursor: wait}
+.order-customer, .order-total, .order-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.order-customer h2 {min-width: 0; font-size: 20px}
+.order-details h3, .order-balance dt, .order-create label > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.order-details h3 svg, .order-create label svg {color: var(--action)}
+.order-buttons .button {min-width: 0; flex: 1 1 auto}
+:is(.order-create, .order-details) .button.regular {
+  white-space: normal;
+  min-height: 44px;
+  padding-inline: 12px;
+}
+
+.order-next {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--surface));
+  border-radius: var(--radius);
+  background: var(--tint);
+}
+.order-next.finished {
+  background: color-mix(in srgb, var(--success) 6%, var(--surface));
+  border-color: color-mix(in srgb, var(--success) 22%, var(--surface));
+  color: var(--success);
+}
+.order-next.finished h3 svg {color: inherit}
+.details .order-next h3 {border: none; padding: 0; font-size: 16px}
+.order-details :is(.order-next,.order-draft) p {margin: 0; color: var(--ink); font-size: 14px}
+.order-details :is(.order-next,.order-draft) p[role="alert"] {color: var(--danger); font-weight: 550}
+.order-next [role="status"]:empty {position: absolute}
+.order-feedback, .order-create .order-hint {display: flex; align-items: flex-start; gap: 8px}
+.order-feedback {color: var(--success); font-weight: 550}
+:is(.order-feedback,.order-hint) svg {margin-top: 2px}
+.order-details .order-form {gap: 10px}
+.order-next input[aria-invalid="true"] {border-color: var(--danger)}
+.order-details .order-form input, .order-form.order-create :is(input, select) {
+  font-size: 16px;
+  height: 44px;
+}
+
+.order-section, .order-draft {margin-top: 18px}
+.order-details .order-section dl {
+  margin: 10px 0 0;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  gap: 7px 12px;
+  align-items: baseline;
+}
+.order-section .order-amount {font-size: 16px; font-weight: 680}
+.order-section .order-units dt {font-size: 13px}
+.order-section .order-units dd {text-align: left; margin-top: 2px; font-size: 16px}
+.order-units > div + div {border-left: 1px solid var(--line); padding-left: 16px}
+.order-progress {overflow: hidden; height: 5px; margin: 10px 0 14px; border-radius: var(--control); background: var(--line)}
+.order-progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+  transform-origin: left;
+  transition: scale var(--motion) ease;
+}
+.order-section .order-paid {color: var(--success); font-weight: 650}
+.order-section dl.order-balance {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 11px 13px;
+  border-radius: var(--control);
+  background: var(--soft);
+}
+.order-section .order-balance[data-due="true"] {
+  background: color-mix(in srgb, var(--warning) 8%, var(--surface));
+  color: var(--warning);
+}
+.order-section .order-balance dt {color: inherit; font-weight: 580}
+.order-balance dd {margin-left: auto}
+.order-balance dd, .order-total span {font-weight: 700; font-size: 19px; letter-spacing: -.025em}
+.details .order-summary {margin: 7px 0 0; text-align: right}
+.order-draft {display: grid; gap: 12px; padding-top: 15px; border-top: 1px solid var(--line)}
+.order-draft .order-remove.outline-btn {color: var(--danger)}
+.order-draft .order-remove.primary {background: var(--danger); color: var(--surface)}
+.order-draft .order-remove.primary:hover {background: color-mix(in srgb, var(--danger) 88%, var(--graphite))}
+
+.order-create select {text-overflow: ellipsis}
+.order-pricing {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.order-pricing > div {color: var(--muted)}
+.order-pricing strong {display: flex; align-items: center; min-height: 44px; margin-top: 7px; color: var(--ink); font-size: 16px}
+.order-create .order-total {
+  padding: 14px 16px;
+  border-top: 0;
+  border-radius: var(--control);
+  background: var(--tint);
+  color: var(--action);
+}
+.order-create .order-hint {font-size: 14px}
+@media (max-width: 420px) {
+  .order-next {padding: 12px}
+  .order-units > div + div {padding-left: 10px}
+  .order-section .order-units dd {font-size: 14px}
+}
+@media (prefers-reduced-motion: no-preference) {
+  .order-feedback, .order-details .order-form {animation: fade var(--motion) ease-out}
+}
