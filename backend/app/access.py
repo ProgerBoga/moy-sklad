@@ -1,9 +1,10 @@
-"""Local HTTPS access. Remote use requires a separate MFA rollout."""
+"""Local HTTPS and isolated Vercel trial access."""
 
 import hashlib
 import os
 import re
 import secrets
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from argon2 import PasswordHasher
@@ -70,9 +71,20 @@ def install_handlers(app: FastAPI):
 
 def check_origin(request: Request):
     origin = os.getenv("SKLAD_ORIGIN", "")
+    secure = request.url.scheme == "https"
+    if db.on_vercel():
+        host = os.getenv("VERCEL_PROJECT_PRODUCTION_URL", "")
+        origin = "https://" + host
+        forwarded = request.headers.getlist("x-forwarded-proto")
+        secure = forwarded == ["https"] if forwarded else secure
+        allowed = os.getenv("VERCEL_ENV") == "production" and re.fullmatch(
+            r"[a-z0-9][a-z0-9-]{0,62}\.vercel\.app", host
+        )
+    else:
+        allowed = re.fullmatch(r"https://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?", origin)
     if not (
-        re.fullmatch(r"https://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?", origin)
-        and request.url.scheme == "https"
+        allowed
+        and secure
         and request.headers.getlist("host") == [origin[8:]]
         and (request.method == "GET" or request.headers.getlist("origin") == [origin])
     ):
@@ -147,13 +159,45 @@ def revoke(conn, token):
     )
 
 
+def check_second_factor(conn, user, body):
+    if not db.on_vercel():
+        return
+    if user.role != "owner":
+        if "otp" in body.model_fields_set:
+            raise Denied(400, "INVALID_REQUEST", "Проверьте параметры входа.")
+        return
+
+    import pyotp
+
+    # A trial has exactly one owner. Never accept a missing key as password-only access.
+    secret = os.getenv("SKLAD_OWNER_TOTP", "")
+    if not re.fullmatch(r"[A-Z2-7]{32}", secret):
+        raise Denied(503, "UNAVAILABLE", "Вход администратора ещё не настроен.")
+    if body.otp is None:
+        raise Denied(401, "OTP_REQUIRED", "Введите код из приложения.")
+    totp = pyotp.TOTP(secret)
+    now = datetime.now(UTC)
+    if not re.fullmatch(r"[0-9]{6}", body.otp) or not totp.verify(body.otp, for_time=now):
+        raise Denied(401, "LOGIN_FAILED", "Не удалось войти.")
+    # Claim this time step atomically with the session, even across different instances.
+    claimed = conn.scalar(
+        text("""
+            INSERT INTO login_limit (bucket, attempts) VALUES (:key, 1)
+            ON CONFLICT DO NOTHING RETURNING attempts
+        """),
+        {"key": f"totp:{user.id}:{totp.timecode(now)}"},
+    )
+    if not claimed:
+        raise Denied(401, "LOGIN_FAILED", "Не удалось войти.")
+
+
 @router.post("/session")
 def sign_in(request: Request, body: Login):
     check_origin(request)
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise Denied(400, "INVALID_REQUEST", "Требуется JSON.")
     login = body.login.strip().casefold()
-    if "\x00" in login or "otp" in body.model_fields_set:
+    if "\x00" in login or ("otp" in body.model_fields_set and not db.on_vercel()):
         raise Denied(400, "INVALID_REQUEST", "Проверьте параметры входа.")
     if not charge(login):
         raise Denied(429, "TRY_LATER", "Повторите вход через минуту.")
@@ -183,6 +227,7 @@ def sign_in(request: Request, body: Login):
         ).first()
         if not user:
             raise Denied(401, "LOGIN_FAILED", "Не удалось войти.")
+        check_second_factor(conn, user, body)
         if old := request.cookies.get(COOKIE):
             revoke(conn, old)
         expires = conn.scalar(

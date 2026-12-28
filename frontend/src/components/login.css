@@ -22,6 +22,14 @@
 .login-box .order-form input,.login-box button {height:46px;font-size:15px;width:100%}
 .login-box .order-form input {background:var(--soft);border-color:#ccd6e5}
 .login-box .order-form input:focus {background:white}
+.login-box .order-form label[hidden] {display:none}
+.login-box #otp-hint {color:var(--muted);line-height:1.55}
+.login-box .order-form input[name=otp] {
+  font-variant-numeric:tabular-nums;font-size:21px;letter-spacing:.32em;text-align:center;
+  padding-left:calc(12px + .32em);
+}
+.login-box .order-form input[aria-invalid=true] {border-color:var(--danger)}
+.login-actions {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 .login-box small {display:flex;align-items:flex-start;gap:9px;line-height:1.55;font-size:12.5px}
 .login-box small svg {margin-top:1px;color:var(--action)}
 .login-box [role=alert] {color:var(--danger)}
@@ -37,3 +45,4 @@
   .login-box .order-form input {font-size:16px}
   .login-box h1 {font-size:24px}
 }
+.login-box .trial-note { padding: 10px 12px; margin: 0; border-radius: 10px; background: #fff1e9; color: #7a3218; font-size: 14px; line-height: 1.4; }
