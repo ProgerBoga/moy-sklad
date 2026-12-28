@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./panels.css";
+@import "./motion.css";
 
 @theme inline {
   --color-primary:var(--action);
@@ -143,7 +144,6 @@ main {max-width:1640px;margin:auto;padding:0 var(--edge) 42px}
 .title {gap:18px}
 .heading .new-order {white-space:nowrap}
 .view,.stats,.insights {display:grid;gap:var(--gap);grid-template-columns:minmax(0,1fr)}
-.view {animation:enter 230ms var(--ease)}
 @keyframes enter {from{opacity:.68;transform:translateY(4px)}}
 @keyframes bell {30%{transform:rotate(10deg)}70%{transform:rotate(-8deg)}}
 @keyframes fade {from{opacity:0}}

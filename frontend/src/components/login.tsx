@@ -179,16 +179,16 @@ export function Login<T extends object>({screen:Screen, page}:{screen:ComponentT
   }
 
   return <div className="login-bg">
-    <section className="login-box">
+    <section className="login-box" data-motion={loading ? undefined : "intro"}>
       <div className="login-art">
         <Brand/>
         <WarehouseArt/>
         <div className="login-caption" aria-hidden="true"><span/>Склад под контролем</div>
       </div>
-      {loading ? <div role="status">Проверяем сеанс…</div> :
-      <form className="order-form" aria-busy={busy} onSubmit={event=>{
+      {loading && <div role="status">Проверяем сеанс…</div>}
+      <form className="order-form" inert={loading} aria-busy={busy} onSubmit={event=>{
         event.preventDefault();
-        if (busy) return;
+        if (loading || busy) return;
         const fields=new FormData(event.currentTarget);
         void connect({login:String(fields.get("login")),password:String(fields.get("password"))});
       }}>
@@ -204,9 +204,9 @@ export function Login<T extends object>({screen:Screen, page}:{screen:ComponentT
             readOnly={busy} required maxLength={1000}/>
         </label>
         {error && <p role="alert">{error}</p>}
-        <Button type="submit" disabled={busy}>{busy?"Проверяем…":"Войти"}<ArrowRight size={17}/></Button>
+        <Button type="submit" disabled={loading || busy}>{busy?"Проверяем…":"Войти"}<ArrowRight size={17}/></Button>
         <small><LockKeyhole size={17}/>Для входа нужен личный логин. Если забыли пароль, попросите администратора склада задать новый.</small>
-      </form>}
+      </form>
     </section>
   </div>;
 }

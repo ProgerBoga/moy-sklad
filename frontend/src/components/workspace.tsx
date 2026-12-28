@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useWorkspaceNavigation } from "./use-workspace-navigation";
 import { Brand } from "./ui/brand";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
@@ -68,7 +68,7 @@ function Employee({account}:{account:Live}) {
     <header><Brand/><strong>{account.user.displayName}<small>Сотрудник</small></strong>
       <Button variant="outline" onClick={account.logout}><LogOut size={17}/>Выйти</Button>
     </header>
-    <main>
+    <main data-motion="intro">
       <div className="heading"><h1>Мои поручения</h1>
         <Button variant="outline" onClick={()=>location.reload()}><RefreshCw size={16}/>Обновить список</Button>
       </div>
@@ -99,16 +99,17 @@ function WorkspaceBody(props:PageProps & {account?:Live}) {
 function Dashboard({section, day, account}:PageProps & {account?:Live}) {
   const live = !!account;
   const name = account?.user.displayName ?? "Алексей Смирнов";
-  const path = usePathname();
-  const key = path.slice(1).replace(/\/$/, "") || "today";
-  const active = Object.hasOwn(sections, key) ? key as Section : section;
+  const [panel,setPanel] = useState<Panel | null>(null);
+  const trigger = useRef<HTMLElement | null>(null);
+  const closeForNavigation = useCallback(() => {
+    trigger.current = null;
+    setPanel(null);
+  }, []);
+  const { active, page, main, go, skip, leaving } = useWorkspaceNavigation(section, closeForNavigation);
   const [compact, setCompact] = useState(false);
   const [expanded, setExpanded] = useState(extra.some(([id]) => id === active));
-  const [panel,setPanel] = useState<Panel | null>(null);
   const [drafts,setDrafts] = useState<Order[]>([]);
-  const [selection,setSelection] = useState({ filter: "", lowOnly: false, revision: 0 });
   const [seen,setSeen] = useState("");
-  const trigger = useRef<HTMLElement | null>(null);
   const [log, setLog] = useState<Operation[]>([]);
   const [warning, setWarning] = useState("");
   const [reset, setReset] = useState(false);
@@ -178,24 +179,9 @@ function Dashboard({section, day, account}:PageProps & {account?:Live}) {
         setPanel(current => current ?? "search");
       }
     }
-    const restore = () => {
-      setPanel(null);
-      setSelection(prev => ({ filter: "", lowOnly: false, revision: prev.revision + 1 }));
-    };
     window.addEventListener("keydown", shortcut);
-    window.addEventListener("popstate", restore);
-    return () => {
-      window.removeEventListener("keydown", shortcut);
-      window.removeEventListener("popstate", restore);
-    };
+    return () => window.removeEventListener("keydown", shortcut);
   }, []);
-  const go: Navigate = (to, q = "", lowOnly = false) => {
-    if (active !== to) window.history.pushState(null, "", to === "today" ? "/" : "/" + to);
-    // Reopen the result even if the user manually changed the same stock filter.
-    setSelection(prev => ({ filter: q, lowOnly, revision: prev.revision + 1 }));
-    setPanel(null);
-    window.scrollTo(0,0);
-  };
   function navLink([to,Icon]: readonly [Section, typeof Boxes]) {
     return <a key={to} href={to === "today" ? "/" : "/" + to} title={sections[to]} aria-label={sections[to]}
       onClick={e => {
@@ -229,7 +215,7 @@ function Dashboard({section, day, account}:PageProps & {account?:Live}) {
   </nav>;
   const show = (o: Order) => open(o);
   return <div className={compact ? "shell compact" : "shell"}>
-    <a className="skip" href="#workspace">К содержимому</a>
+    <a className="skip" href="#workspace" onClick={skip}>К содержимому</a>
     <aside className="rail">
       <Brand/>
       {nav}
@@ -255,28 +241,29 @@ function Dashboard({section, day, account}:PageProps & {account?:Live}) {
         </button>
         {account && <Button className="exit" variant="outline" onClick={account.logout}><LogOut size={16}/>Выйти</Button>}
       </header>
-      <main id="workspace" tabIndex={-1}>
-        {active !== "today" && <div className="heading">
-          <div className="title"><h1>{sections[active]}</h1>
+      <main id="workspace" tabIndex={-1} ref={main} key={page.section}
+        inert={leaving} data-exiting={leaving || undefined} data-motion={page.motion} data-section={page.section}>
+        {page.section !== "today" && <div className="heading">
+          <div className="title"><h1>{sections[page.section]}</h1>
           </div>
           {inventory.length ? <Button className="new-order" onClick={() => open("create")}>
             <Plus size={18}/>Новый заказ
-          </Button> : active !== "stock" &&
+          </Button> : page.section !== "stock" &&
             <Button className="new-order" onClick={() => go("stock")}><Boxes size={18}/>К товарам</Button>}
         </div>}
         {account && <Updates account={account}/>}
-        {warning && <p role="alert" className="note">{warning}</p>}<div className="view" key={active}>
-          {active === "today" ? <>
+        {warning && <p role="alert" className="note">{warning}</p>}<div className="view">
+          {page.section === "today" ? <>
             <Overview {...summary} go={go} date={date} createOrder={()=>open("create")}/>
             {items.length > 0 && <OrderTable selectedId={selected?.id} inventory={inventory} items={items} show={show} more={() => go("orders")}/>}
-          </> : account && active==="tasks" ? <section className="card task-card">
+          </> : account && page.section==="tasks" ? <section className="card task-card">
             <Assignments account={account} team={()=>open("team")}/>
           </section> : <SectionView selectedId={selected?.id} inventory={inventory} live={live} purchases={account?.data.purchases}
             adjust={account && (()=>open("adjust"))}
             createProduct={account && (data => account.send({kind:"product", ...data}))}
             createPurchase={account && (data => account.send({kind:"purchase", ...data}))} received={received} expenses={expenses} openTasks={openTasks}
             receive={index => record({ kind: "receive", index })}
-            addExpense={(title, amount) => record({ kind: "expense", title, amount })} key={selection.revision} section={active} items={items} show={show} filter={selection.filter} lowOnly={selection.lowOnly} go={go} date={date}/>}
+            addExpense={(title, amount) => record({ kind: "expense", title, amount })} key={page.revision} section={page.section} items={items} show={show} filter={page.filter} lowOnly={page.lowOnly} go={go} date={date}/>}
         </div>
       </main>
     </div>
@@ -291,7 +278,8 @@ function Dashboard({section, day, account}:PageProps & {account?:Live}) {
           onCloseAutoFocus={e => {
             e.preventDefault();
             const target = trigger.current;
-            if (target?.isConnected && target !== document.body && target.getClientRects().length) target.focus({preventScroll:true});
+            if (!target) return; // Navigation moves focus to the new workspace.
+            if (target.isConnected && target !== document.body && target.getClientRects().length) target.focus({preventScroll:true});
             else document.querySelector<HTMLElement>(".global-search")?.focus({preventScroll:true});
           }}>
           <div className="sheet-head">

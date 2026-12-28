@@ -1,0 +1,87 @@
+/* Timings are shared by the login, the dashboard and the employee view. */
+:root {
+  --reveal-duration: 450ms;
+  --reveal-step: 60ms;
+  --reveal-limit: 180ms;
+  --reveal-rise: 16px;
+  --reveal-blur: 4px;
+  --page-out: 110ms;
+  --page-in: 270ms;
+  --page-rise: 9px;
+  --page-handoff: .18;
+  --page-ease: cubic-bezier(.2,.72,.24,1);
+}
+
+/* Keep the content width steady when switching between long and short lists. */
+@media (min-width: 901px) and (pointer: fine) {
+  html:has(.shell) { overflow-y: scroll }
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  :root { --reveal-rise: 8px; --page-rise: 5px }
+}
+
+@keyframes workspace-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(var(--reveal-rise));
+    filter: var(--reveal-filter, none);
+  }
+  to { opacity: 1; transform: translateY(0); filter: none }
+}
+@keyframes workspace-out {
+  to { opacity: var(--page-handoff) }
+}
+@keyframes workspace-in {
+  from { opacity: var(--page-handoff); transform: translateY(var(--page-rise)) }
+}
+
+/* Reserve blur for compact groups. Tables and large card grids only move and fade. */
+@media (prefers-reduced-motion: no-preference) and (min-width: 901px) and (pointer: fine) {
+  [data-motion="intro"] :is(.heading, .deck-body, .order-form, .login-art) {
+    --reveal-filter: blur(var(--reveal-blur));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion="intro"] :is(
+    .heading h1, .deck-title h1, .deck-title time, .quick-search,
+    .first-item > *, .day-shortcuts, .heading > .button,
+    .deck-model, .day-stats, .insights, .totals-title
+  ),
+  .login-box[data-motion="intro"] :is(form > h1, .trial-note, label, button, small, .warehouse-art),
+  main[data-motion="intro"]:not([data-section="today"]) > .view,
+  main[data-motion="intro"][data-section="today"] > .view > .card {
+    animation: workspace-reveal var(--reveal-duration) var(--page-ease) backwards;
+    animation-delay: min(var(--reveal-limit), calc(var(--stage, 0) * var(--reveal-step)));
+  }
+
+  [data-motion="intro"] :is(.deck-title time, .first-item h2, .first-item p, .quick-search, .trial-note, label) {
+    --stage: 1;
+  }
+  [data-motion="intro"] :is(.heading > .button, .first-item .button, .day-shortcuts, form > button) {
+    --stage: 2;
+  }
+  [data-motion="intro"] :is(.deck-model, .day-stats, .insights, .totals-title, .login-art, form > small),
+  main[data-motion="intro"]:not([data-section="today"]) > .view,
+  main[data-motion="intro"][data-section="today"] > .view > .card {
+    --stage: 3;
+  }
+
+  /* Focused controls must be immediately visible, including during the stagger. */
+  [data-motion="intro"] :is(label, button, .quick-search, .day-shortcuts, .day-stats, .insights, .view):focus-within {
+    animation-duration: 0s;
+    animation-delay: 0s;
+  }
+
+  #workspace[data-exiting] { animation: workspace-out var(--page-out) ease-in forwards }
+  #workspace[data-motion="enter"] > :is(.heading, .view) {
+    animation: workspace-in var(--page-in) var(--page-ease);
+  }
+}
+
+#workspace:focus-visible h1 {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}

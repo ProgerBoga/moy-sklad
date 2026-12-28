@@ -5,7 +5,7 @@
 .login-box {
   width:min(940px,100%);display:grid;grid-template-columns:48% minmax(0,1fr);
   align-items:center;background:var(--surface);border-radius:20px;overflow:hidden;
-  box-shadow:0 36px 80px -30px #132f622b,0 6px 16px -6px #19396812;animation:enter 240ms var(--ease);
+  box-shadow:0 36px 80px -30px #132f622b,0 6px 16px -6px #19396812;
 }
 .login-art {
   position:relative;isolation:isolate;overflow:hidden;align-self:stretch;
@@ -16,8 +16,10 @@
 .login-art .warehouse-scene {width:105%;align-self:center;filter:drop-shadow(0 20px 11px #06102650)}
 .login-caption {display:flex;align-items:center;gap:11px;color:#d4e4ff;font-size:13px;font-weight:480}
 .login-caption span {height:13px;width:17px;transform:skewX(-25deg);background:repeating-linear-gradient(90deg,#71a5ff 0 3px,transparent 3px 6px)}
-.login-box .order-form,.login-box [role=status] {padding:clamp(34px,4.2vw,62px);gap:20px;min-width:0}
-.login-box [role=status] {min-height:490px;display:grid;align-content:center;color:var(--muted)}
+/* Reserve the form's actual height while the existing session check runs. */
+.login-box .order-form,.login-box [role=status] {grid-area:1/2;padding:clamp(34px,4.2vw,62px);gap:20px;min-width:0}
+.login-box [role=status] {color:var(--muted)}
+.login-box .order-form[inert],.login-box:has(.order-form[inert]) .warehouse-scene {visibility:hidden}
 .login-box h1 {margin-bottom:5px;font-size:29px}
 .login-box .order-form input,.login-box button {height:46px;font-size:15px;width:100%}
 .login-box .order-form input {background:var(--soft);border-color:#ccd6e5}
@@ -33,7 +35,7 @@
   .login-art .brand img {width:27px}
   .login-art .warehouse-scene {width:42%;max-width:152px}
   .login-caption {display:none}
-  .login-box .order-form {padding:26px 21px;gap:17px}
+  .login-box .order-form,.login-box [role=status] {grid-area:2/1;padding:26px 21px;gap:17px}
   .login-box .order-form input {font-size:16px}
   .login-box h1 {font-size:24px}
 }
