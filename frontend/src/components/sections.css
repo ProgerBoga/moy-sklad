@@ -123,6 +123,7 @@
 .data-row.ledger-spent {grid-template-columns:minmax(0,1fr) minmax(0,auto)}
 .ledger-spent .ledger-item > svg {color:var(--muted);background:var(--soft);width:30px;height:30px;padding:7px}
 .data-row.ledger-link {grid-template-columns:minmax(0,1fr) auto 17px}
+.data-row.ledger-party {grid-template-columns:minmax(0,1fr) auto}
 .ledger-link > svg {color:var(--muted)}
 .ledger-owner {max-width:28vw;font-size:13px;color:var(--muted)}
 .data-row.ledger-supply {grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 205px}
@@ -229,6 +230,7 @@
   }
   .data-row:is(.ledger-product,.ledger-debt,.ledger-dispatch,.ledger-supply) > .ledger-item {grid-column:1/-1}
   .data-row.ledger-link {gap:6px 10px;grid-template-columns:minmax(0,1fr) 17px}
+  .data-row.ledger-party {grid-template-columns:minmax(0,1fr)}
   .ledger-link > svg {grid-area:1/2/3/3}
   .ledger-link > :nth-child(2) {justify-self:start;margin-left:41px;max-width:calc(100% - 41px)}
   .ledger-debt > strong {text-align:left}

@@ -32,6 +32,14 @@ export type Order = {
   paid: number;
   owner: string;
   overdue?: boolean;
+  // Existing orders and demo data use whole rubles. Finance stores new payments in kopecks.
+  price?: number;
+  party?: string;
+  due?: string;
+  returned?: number;
+  legacySent?: number;
+  legacyPaid?: number;
+  paidKop?: number;
 };
 
 export const orders: Order[] = [

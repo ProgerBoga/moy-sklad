@@ -3,6 +3,7 @@ import {
   HandCoins, Search, PackageCheck, PackageOpen, PackagePlus, Truck, Wallet,
 } from "lucide-react";
 import { money, purchases, type Order, type Section, type stock } from "@/lib/demo";
+import { rub, type Book, type report } from "@/lib/finance";
 import { WarehouseArt } from "./ui/brand";
 import { Button } from "./ui/button";
 import { EmptyState } from "./ui/empty-state";
@@ -10,6 +11,7 @@ import { SalesChart } from "./charts";
 import "./overview.css";
 
 export type Navigate = (to: Section, filter?: string, lowOnly?: boolean) => void;
+export type FinanceSnapshot = { book:Book; today:string; totals:ReturnType<typeof report> };
 
 type Day = {
   live:boolean; go: Navigate;
@@ -18,6 +20,7 @@ type Day = {
   received: number[];
   taskCount: number;
   expense: number;
+  finance?: FinanceSnapshot;
 };
 
 const shortcuts = [
@@ -26,14 +29,24 @@ const shortcuts = [
   { title: "Принять поставку", icon: PackagePlus, to: "purchases" },
 ] as const;
 
-function pending({ live, items, inventory, received, taskCount }: Omit<Day, "go">) {
+function pending({ live, items, inventory, received, taskCount, finance }: Omit<Day, "go">) {
   const alerts: { title: string; text: string; icon: typeof Box; tone: string; to: Section }[] = [];
-  const overdue = items.filter(o => o.overdue && (o.sent * inventory[o.product].price - o.paid) > 0);
+  const overdue = finance ? [] : items.filter(o => o.overdue && (o.sent * (o.price ?? inventory[o.product].price) - o.paid) > 0);
   const low = inventory.filter(p => p.onHand - p.reserved < p.min);
   const delayed = live ? [] : purchases.filter((p, i) => p.status === "Задерживается" && !received.includes(i));
 
+  if (finance) {
+    for (const side of ["buyer","supplier"] as const) {
+      const late = finance.totals.docs.filter(d => d.side === side && d.overdue);
+      if (late.length) alerts.push({
+        title: side === "buyer" ? "Покупатели просрочили оплату" : "Просрочена оплата поставщикам",
+        text: rub(late.reduce((sum,d) => sum + d.debt, 0)) + " · документов " + late.length,
+        icon: CreditCard, tone:"red", to:"money",
+      });
+    }
+  }
   for (const order of overdue) {
-    alerts.push({ title: "Просрочена оплата", text: order.customer + " · " + money((order.sent * inventory[order.product].price - order.paid)),
+    alerts.push({ title: "Просрочена оплата", text: order.customer + " · " + money((order.sent * (order.price ?? inventory[order.product].price) - order.paid)),
       icon: CreditCard, tone: "red", to: "money" });
   }
   if (low.length) alerts.push({ title: "Заканчиваются товары", text: "Ниже минимума: " + low.length,
@@ -54,7 +67,7 @@ export function hasAlerts(props: Omit<Day, "go">) {
 function AlertList({ go, alerts }: { go: Navigate; alerts: ReturnType<typeof pending> }) {
   if (!alerts.length) return <EmptyState kind="tasks" title="Срочных дел нет"/>;
   return <div className="alert-list day-alerts">{alerts.map(({ title, text, icon: Icon, tone, to }) =>
-    <button className="alert" key={title + text} onClick={() => go(to, "", to === "stock")}>
+    <button className="alert" key={title + text} onClick={() => go(to, to === "money" ? "party" : "", to === "stock")}>
       <span className={`glyph ${tone}`}><Icon size={19}/></span>
       <span className="min-w-0 flex-1"><strong>{title}</strong><small>{text}</small></span>
       <ChevronRight className="text-muted" size={17}/>
@@ -75,7 +88,7 @@ function DayHeader({go, live, date, empty, createOrder}:Pick<Day, "go"|"live"> &
         <h1>Сегодня</h1>
         <time dateTime={date.toISOString()}>
           <CalendarDays size={16}/>
-          <span>{date.toLocaleDateString("ru-RU", {weekday:"long", day:"numeric", month:"long", timeZone:live ? undefined : "UTC"})}</span>
+          <span>{date.toLocaleDateString("ru-RU", {weekday:"long", day:"numeric", month:"long", timeZone:live ? "Europe/Moscow" : "UTC"})}</span>
         </time>
       </div>
       {empty ? <div className="first-item">
@@ -93,7 +106,7 @@ function DayHeader({go, live, date, empty, createOrder}:Pick<Day, "go"|"live"> &
         <div role="group" aria-label="Быстрые действия" className="day-shortcuts">
           <Button className="new-order" onClick={createOrder}><Plus size={18}/>Новый заказ</Button>
           {shortcuts.map(({title, icon:Icon, to}) =>
-            <Button key={to} variant="outline" onClick={()=>go(to)}>
+            <Button key={to} variant="outline" onClick={()=>go(to, to === "money" ? "cash" : "")}>
               <Icon size={18}/>{live && to==="purchases" ? "Принять товар" : title}
             </Button>)}
         </div>
@@ -136,30 +149,39 @@ function InventorySummary({inventory,go}:Pick<Day,"inventory"|"go">) {
 }
 
 export function Overview(props: Day & { date: Date; createOrder:()=>void }) {
-  const { go, items, expense, date, inventory } = props;
+  const { go, items, expense, date, inventory, finance } = props;
   const alerts = pending(props);
-  const sales = items.reduce((sum, o) => sum + o.sent * inventory[o.product].price, 0);
-  const cash = items.reduce((sum, o) => sum + o.paid, 0);
-  const unpaid = items.filter(o => (o.sent * inventory[o.product].price - o.paid) > 0);
+  const totals = finance?.totals;
+  const sales = totals ? 0 : items.reduce((sum, o) => sum + o.sent * (o.price ?? inventory[o.product].price), 0);
+  const cash = totals ? 0 : items.reduce((sum, o) => sum + o.paid, 0);
+  const debt = (o:Order) => o.sent * (o.price ?? inventory[o.product].price) - o.paid;
+  const unpaid = totals ? [] : items.filter(o => debt(o) > 0);
+  const buyerDebt = totals?.docs.filter(d => d.side === "buyer" && d.debt > 0);
   const ready = items.filter(o => o.status === "ready" || o.status === "partial");
   const stats = [
-    { title: "Продажи", value: money(sales), hint: "По выданным товарам", icon: Banknote, tone: "blue", to: "reports" },
-    { title: "Получено", value: money(cash), hint: "Расходы: " + money(expense), icon: Wallet, tone: "green", to: "money" },
+    { title: totals ? "Выручка" : "Продажи", value: totals ? rub(totals.revenue) : money(sales),
+      hint: totals ? "За вычетом возвратов" : "По выданным товарам", icon: Banknote, tone: "blue",
+      to: totals ? "money" : "reports", filter: "report" },
+    { title: totals ? "Деньги на счетах" : "Получено",
+      value: totals ? totals.accounts.length ? rub(totals.accounts.reduce((sum,a) => sum+a.balance,0)) : "—" : money(cash),
+      hint: totals ? totals.accounts.length ? "Кассы и банки" : "Добавьте первый счёт" : "Расходы: " + money(expense),
+      icon: Wallet, tone: "green", to: "money", filter: "" },
     { title: "К выдаче", value: ready.length, hint: "Осталось " + ready.reduce((sum, o) => sum + o.count - o.sent, 0) + " шт.",
-      icon: Truck, tone: "purple", to: "deliveries" },
-    { title: "Нам должны", value: money(unpaid.reduce((sum, o) => sum + (o.sent * inventory[o.product].price - o.paid), 0)),
-      hint: unpaid.length ? "Заказов с долгом: " + unpaid.length : "Всё оплачено", icon: CreditCard, tone: "orange", to: "money" },
+      icon: Truck, tone: "purple", to: "deliveries", filter: "" },
+    { title: "Нам должны", value: buyerDebt ? rub(buyerDebt.reduce((sum,d) => sum+d.debt,0)) : money(unpaid.reduce((sum, o) => sum + debt(o), 0)),
+      hint: buyerDebt ? "Документов с долгом · " + buyerDebt.length : unpaid.length ? "Заказов с долгом: " + unpaid.length : "Всё оплачено",
+      icon: CreditCard, tone: "orange", to: "money", filter: "party" },
   ] as const;
 
   const empty=props.live && !inventory.length;
   const header=<DayHeader go={go} live={props.live} empty={empty} date={date} createOrder={props.createOrder}/>;
-  if (empty && !expense) return header;
+  if (empty && !expense && !finance) return header;
   return <>
     {header}
-    {props.live && <h2 className="totals-title">Итоги за всё время</h2>}
+    {props.live && <h2 className="totals-title">{finance ? "Итоги с " + finance.book.start.split("-").reverse().join(".") : "Итоги за всё время"}</h2>}
     <div className="stats day-stats">
-      {stats.map(({ title, value, tone, icon: Icon, to, hint }) =>
-        <button key={title} className={`card metric ${tone}`} onClick={() => go(to)}>
+      {stats.map(({ title, value, tone, icon: Icon, to, hint, filter }) =>
+        <button key={title} className={`card metric ${tone}`} onClick={() => go(to, filter)}>
           <span className="metric-name"><span className="glyph"><Icon size={19}/></span>{title}<ArrowUpRight size={17}/></span>
           <strong>{value}</strong>
           <small>{hint}</small>

@@ -26,6 +26,13 @@
   font-weight:550;
 }
 .team-member {padding:16px}
+.team-finance summary {list-style:revert;font-weight:600;color:var(--action);padding-block:5px}
+.team-finance form {display:grid;gap:8px;margin-top:8px}
+.team-finance label {display:flex;align-items:center;gap:10px;min-height:36px;cursor:pointer}
+.team-finance label:has(input:disabled) {color:var(--muted);cursor:default}
+.team-finance input {accent-color:var(--accent);width:18px;height:18px;flex-shrink:0}
+.team-finance [role=alert] {color:var(--danger)}
+.team-finance [role=status] {color:var(--success)}
 .team-member:focus-visible {outline-offset:1px}
 .team-actions,.team-identity {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .team-identity {row-gap:4px;justify-content:space-between}

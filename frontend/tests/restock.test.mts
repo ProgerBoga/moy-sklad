@@ -31,6 +31,13 @@ test("Приёмка учитывается в остатке, а не втор�
   assert.deepEqual(withStatus, withIndex);
 });
 
+test("После частичной приёмки в пути остаётся только непринятая часть закупки", () => {
+  const after = [stock[0], { ...stock[1], onHand: 18 }];
+  const [line] = restockPlan(after, [{ ...supply, status: "Частично", accepted: 3 }], []);
+  assert.equal(line.inTransit, 1);
+  assert.equal(line.needed, 3);
+});
+
 test("Поставки полностью покрывают нехватку — повторная закупка не нужна", () => {
   for (const count of [7, 8]) {
     const line = restockPlan(stock, [{ ...supply, count }], [])[0];

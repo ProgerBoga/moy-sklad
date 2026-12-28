@@ -1,5 +1,5 @@
 type Balance = { onHand: number; reserved: number; min: number };
-type Supply = { product: number; count: number; status: string };
+type Supply = { product: number; count: number; accepted?: number; status: string };
 
 export const MAX_PURCHASE = 99_999;
 
@@ -10,7 +10,7 @@ export function restockPlan(
   const incoming = inventory.map(() => 0);
   purchases.forEach((supply, index) => {
     if (!done.has(index) && supply.status !== "Принято") {
-      incoming[supply.product] += supply.count;
+      incoming[supply.product] += supply.count - (supply.accepted ?? 0);
     }
   });
 

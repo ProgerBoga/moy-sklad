@@ -9,9 +9,12 @@ import {
 } from "@/lib/demo";
 import { MAX_PURCHASE, restockPlan } from "@/lib/restock";
 import { SalesChart } from "./charts";
-import { OrderTable, Status } from "./orders";
+import { OrderTable, PartyFields, Status } from "./orders";
 import { EmptyState } from "./ui/empty-state";
-import type { Navigate } from "./overview";
+import type { FinanceSnapshot, Navigate } from "./overview";
+import type { Live, Purchase } from "./login";
+import { parseRub, rub } from "@/lib/finance";
+import { Finance } from "./finance";
 import { Button } from "./ui/button";
 import "./sections.css";
 
@@ -27,11 +30,13 @@ type ViewProps = {
   inventory: typeof stock;
   received: number[];
   live?: boolean;
-  purchases?: { title: string; product: number; count: number; date: string; status: string }[];
+  account?:Live;
+  finance?:FinanceSnapshot;
+  purchases?: Purchase[];
   adjust?: () => void;
-  createProduct?: (data: { sku: string; title: string; price: number; min: number; onHand: number }) => Promise<string>;
-  createPurchase?: (data: { title: string; product: number; count: number }) => Promise<string>;
-  receive: (index: number) => Promise<string>;
+  createProduct?: (data: { sku: string; title: string; price: number; min: number; onHand: number; unitCost?:number }) => Promise<string>;
+  createPurchase?: (data: Pick<Purchase,"title"|"product"|"count"|"party"|"price"|"due">) => Promise<string>;
+  receive: (index: number, count?:number) => Promise<string>;
   expenses: { title: string; amount: number }[];
   addExpense: (title: string, amount: number) => Promise<string>;
   openTasks: { title: string; text: string; owner: string; ref: number | "purchases" }[];
@@ -46,10 +51,10 @@ function LineItem({ icon: Icon, children }: { icon: LucideIcon; children: ReactN
 function Total({ icon: Icon, label, amount, tone }: {
   icon: LucideIcon;
   label: string;
-  amount: number;
+  amount: number | string;
   tone?: "ledger-good" | "ledger-low" | "ledger-overdue";
 }) {
-  const value = money(amount);
+  const value = typeof amount === "string" ? amount : money(amount);
   return <div data-long={value.length > 11 || undefined}>
     <dt><Icon aria-hidden="true" size={17}/>{label}</dt>
     <dd className={tone}>{value}</dd>
@@ -103,9 +108,31 @@ function Entry({ label, submit, onSave, children }: {
   </form>;
 }
 
-function Restock({ inventory, received, purchases, createPurchase }: Required<
+function SupplierFields({finance,go}:Pick<ViewProps,"finance"|"go">) {
+  if (!finance) return <label>Поставщик<input name="title" autoFocus placeholder="Имя или организация" maxLength={120} required/></label>;
+  return <>
+    <PartyFields side="supplier" finance={finance} go={go}/>
+    <label>Цена закупки за шт., ₽<input name="price" inputMode="decimal" placeholder="Например, 100,50" required/></label>
+  </>;
+}
+
+async function purchaseFrom(fields: FormData, product:number, create: NonNullable<ViewProps["createPurchase"]>, finance?:FinanceSnapshot) {
+  const count = Number(fields.get("count"));
+  if (!Number.isInteger(count) || count < 1 || count > MAX_PURCHASE) return "Укажите целое количество от 1 до 99 999 штук.";
+  if (!finance) {
+    const title = String(fields.get("title") ?? "").trim();
+    return title ? create({product,title,count}) : "Укажите поставщика.";
+  }
+  const party = finance.book.parties.find(p => p.id === fields.get("party") && p.supplier);
+  const price = parseRub(String(fields.get("price")));
+  if (!party) return "Выберите поставщика из справочника.";
+  if (!price || !Number.isSafeInteger(price * count)) return "Укажите положительную цену за штуку в рублях и копейках.";
+  return create({product,count,party:party.id,title:party.name,price,due:String(fields.get("due"))});
+}
+
+function Restock({ inventory, received, purchases, createPurchase, finance, go }: Required<
   Pick<ViewProps, "inventory" | "received" | "purchases" | "createPurchase">
->) {
+> & Pick<ViewProps,"finance"|"go">) {
   const rows = useMemo(() => restockPlan(inventory, purchases, received), [inventory, purchases, received]);
   const [expanded, setExpanded] = useState(false);
   const [selection, setSelection] = useState<{product: number; needed: number} | null>(null);
@@ -160,19 +187,15 @@ function Restock({ inventory, received, purchases, createPurchase }: Required<
             aria-busy={busy} onSubmit={async event => {
               event.preventDefault();
               const fields = new FormData(event.currentTarget);
-              const title = String(fields.get("title")).trim();
               const count = Number(fields.get("count"));
-              if (!title) return setError("Укажите имя поставщика или название организации.");
-              if (!Number.isInteger(count) || count < 1 || count > MAX_PURCHASE)
-                return setError("Укажите целое количество от 1 до 99 999 штук.");
-              if (await save(() => createPurchase({ product, title, count }))) {
+              if (await save(() => purchaseFrom(fields, product, createPurchase, finance))) {
                 setSaved("Закупка сохранена · " + p.title + " · " + count + " шт.");
                 closeForm();
               }
             }}>
             <strong>Закупка · {p.title} · {p.sku}</strong>
             <fieldset disabled={busy}>
-              <label>Поставщик<input name="title" autoFocus placeholder="Имя или организация" maxLength={120} required/></label>
+              <SupplierFields finance={finance} go={go}/>
               <label>Количество, шт.<input name="count" type="number" inputMode="numeric"
                 min={1} max={MAX_PURCHASE} defaultValue={quantity} required/></label>
               <p>{needed > MAX_PURCHASE && "Разбейте закупку на партии до 99 999 шт. "}
@@ -190,11 +213,12 @@ function Restock({ inventory, received, purchases, createPurchase }: Required<
   </section>;
 }
 
-function Inventory({ filter: initial, lowOnly = false, inventory, live, createProduct, adjust, purchases, received, createPurchase }: ViewProps) {
+function Inventory({ filter: initial, lowOnly = false, inventory, live, createProduct, adjust, purchases, received, createPurchase, finance, go }: ViewProps) {
   const [query, setQuery] = useState(initial);
   const [low, setLow] = useState(lowOnly);
   const [saved, setSaved] = useState("");
   const items = inventory.filter(p => (!low || p.onHand - p.reserved < p.min) && match(query, p.sku, p.title));
+  const values = useMemo(() => new Map(finance?.book.stock.map(s => [s.sku,s.value])),[finance]);
   return <section className="card ledger-stock">
     <div className="table-heading">
       <h2>Остатки</h2>
@@ -210,8 +234,12 @@ function Inventory({ filter: initial, lowOnly = false, inventory, live, createPr
         const title = String(fields.get("title")).trim();
         const sku = String(fields.get("sku")).trim();
         if (!title || !sku) return "Заполните название и артикул товара.";
+        const onHand = Number(fields.get("onHand"));
+        const unitCost = finance && onHand > 0 ? parseRub(String(fields.get("unitCost"))) : null;
+        if (finance && onHand > 0 && (!unitCost || !Number.isSafeInteger(unitCost * onHand)))
+          return "Для ненулевого остатка укажите себестоимость одной штуки в рублях и копейках.";
         const message = await createProduct({ title, sku, price: Number(fields.get("price")),
-          min: Number(fields.get("min")), onHand: Number(fields.get("onHand")) });
+          min: Number(fields.get("min")), onHand, ...(unitCost && {unitCost}) });
         if (!message) {
           setQuery("");
           setLow(false);
@@ -223,12 +251,13 @@ function Inventory({ filter: initial, lowOnly = false, inventory, live, createPr
         <label>Артикул<input name="sku" placeholder="Например, КР-40" maxLength={64} required/></label>
         <label>Цена продажи, ₽<input name="price" type="number" min={1} max={999999999} required/></label>
         <label>Сейчас на складе, шт.<input name="onHand" type="number" min={0} max={999999999} defaultValue={0} required/></label>
+        {finance && <label>Себестоимость за шт., ₽<input name="unitCost" inputMode="decimal" placeholder="Если есть остаток"/></label>}
         <label>Минимальный запас, шт.<input name="min" type="number" min={0} max={999999999} defaultValue={0} required/></label>
         <p>Если свободный остаток станет ниже минимума, в списке «Что докупить» появится подсказка о количестве.</p>
       </Entry>}
     </div>
     {saved && <Notice text={saved}/>}
-    {live && createPurchase && purchases && <Restock inventory={inventory} received={received}
+    {live && createPurchase && purchases && <Restock inventory={inventory} received={received} finance={finance} go={go}
       purchases={purchases} createPurchase={createPurchase}/>}
     {!inventory.length ? <EmptyState kind="stock" title="На складе пока нет товаров" description="Добавьте товар и укажите, сколько штук уже есть на складе."/> :
       !items.length ? low && !query ? <Notice text="У всех товаров достаточно запаса."/> :
@@ -240,7 +269,10 @@ function Inventory({ filter: initial, lowOnly = false, inventory, live, createPr
           <LineItem icon={Box}><strong>{p.title}</strong><small>{p.sku}</small></LineItem>
           <div>
             <span>На складе {p.onHand} · В резерве {p.reserved}</span>
-            {live && <small>{money(p.price)} / шт.</small>}
+            {live && <small>Цена продажи · {money(p.price)} / шт.</small>}
+            {finance && (values.get(p.sku) == null
+              ? <Button size="sm" variant="link" onClick={()=>go("money","link")}>Указать стоимость запаса</Button>
+              : <small>Стоимость запаса · {rub(values.get(p.sku) ?? null)}</small>)}
           </div>
           <div className="ledger-balance">
             <strong className={belowMinimum ? "ledger-low" : "ledger-good"}>
@@ -258,19 +290,17 @@ function Notice({ text }: { text: string }) {
   return <p className="ledger-notice" role="status"><CheckCircle2 size={18}/>{text}</p>;
 }
 
-function Supplies({ inventory, received, receive, go, live, purchases: supplied, createPurchase }: ViewProps) {
-  const purchases = live ? supplied ?? [] : demoPurchases;
+function Supplies({ inventory, received, receive, go, live, purchases: supplied, createPurchase, finance }: ViewProps) {
+  const purchases:Purchase[] = live ? supplied ?? [] : demoPurchases;
   const [pending, setPending] = useState<number | null>(null);
+  const [quantity, setQuantity] = useState("");
   const { busy, error, setError, save } = useSave();
   return <section className="card divide-y divide-line">
     <div className="table-heading">
       <h2>Поставки на склад</h2>
-      {live && createPurchase && inventory.length > 0 && <Entry label="Новая закупка" submit="Сохранить закупку" onSave={fields => {
-        const title = String(fields.get("title")).trim();
-        if (!title) return Promise.resolve("Укажите поставщика.");
-        return createPurchase({ title, product: Number(fields.get("product")), count: Number(fields.get("count")) });
-      }}>
-        <label>Поставщик<input name="title" placeholder="Имя или организация" autoFocus maxLength={120} required/></label>
+      {live && createPurchase && inventory.length > 0 && <Entry label="Новая закупка" submit="Сохранить закупку"
+        onSave={fields => purchaseFrom(fields,Number(fields.get("product")),createPurchase,finance)}>
+        <SupplierFields finance={finance} go={go}/>
         <label>Товар<select name="product" required>
           {inventory.map((p, index) => <option key={p.sku} value={index}>{p.title} · {p.sku}</option>)}
         </select></label>
@@ -284,11 +314,18 @@ function Supplies({ inventory, received, receive, go, live, purchases: supplied,
     {purchases.map((p, index) => {
       const product = inventory[p.product];
       const done = received.includes(index) || p.status === "Принято";
+      const remaining = p.count - (p.accepted ?? 0);
+      const count = finance ? Number(quantity) : p.count;
+      const valid = Number.isInteger(count) && count > 0 && count <= remaining;
+      const debt = finance?.totals.docs.find(d => d.kind === "receipt" && d.purchase === index && d.debt > 0);
       return <div key={index}>
         <div className="data-row ledger-supply">
           <LineItem icon={done ? PackageCheck : Truck}>
             <strong>{p.title}</strong><small>{product.title} · {p.count} шт.</small>
             {live && <small>Поставка № {index + 1} · {product.sku}</small>}
+            {finance && p.price && <small>{rub(p.price)} / шт. · Оплатить до {p.due?.split("-").reverse().join(".")}</small>}
+            {!done && !!p.accepted && <small>Принято {p.accepted} шт. · В пути {remaining} шт.</small>}
+            {debt && <Button variant="link" size="sm" onClick={()=>go("money","doc:"+debt.id)}>Оплатить поставщику</Button>}
           </LineItem>
           {done ? <>
             <span className="ledger-good status shipped" role="status">Принято {p.count} шт.</span>
@@ -298,17 +335,22 @@ function Supplies({ inventory, received, receive, go, live, purchases: supplied,
               <span className={p.status === "В пути" ? "status new" : "status picking"}>{p.status}</span>
               <small>{live ? "Дата заказа" : "Срок поставки"} · {p.date.toLowerCase()}</small>
             </span>
-            <Button variant="outline" disabled={busy} aria-expanded={pending === index}
-              onClick={() => { setError(""); setPending(pending === index ? null : index); }}>Принять поставку</Button>
+            {finance && !p.party ? <Button variant="outline" onClick={()=>go("money","link")}>Связать с поставщиком</Button> :
+              <Button variant="outline" disabled={busy} aria-expanded={pending === index}
+                onClick={() => { setQuantity(String(remaining)); setError(""); setPending(pending === index ? null : index); }}>Принять поставку</Button>}
           </>}
         </div>
         {!done && pending === index && <div className="ledger-confirm">
-          <strong>Получили все {p.count} шт.?</strong>
+          <strong>{finance ? "Сколько получили сейчас?" : "Получили все " + p.count + " шт.?"}</strong>
           {live && <p>{product.title} · {product.sku} · Поставка № {index + 1}</p>}
-          <p>На складе будет {(BigInt(product.onHand) + BigInt(p.count)).toString()} шт. Если количество не совпадает, отмените приёмку.</p>
+          {finance && <label className="order-form">Количество, шт.<input type="number" autoFocus required min={1} max={remaining}
+            disabled={busy} value={quantity} onChange={e=>{setQuantity(e.target.value); setError("");}}/></label>}
+          {valid ? <p>На складе будет {(BigInt(product.onHand) + BigInt(count)).toString()} шт. {finance && p.price ?
+            "Останется принять " + (remaining-count) + " шт. Долг поставщику увеличится на " + rub(p.price * count) + "." :
+            "Если количество не совпадает, отмените приёмку."}</p> : <p>Введите целое число от 1 до {remaining}.</p>}
           {error && <p role="alert">{error}</p>}
-          <div><Button disabled={busy} onClick={async () => {
-            if (await save(() => receive(index))) setPending(null);
+          <div><Button disabled={busy || !valid} onClick={async () => {
+            if (await save(() => receive(index, finance ? count : undefined))) setPending(null);
           }}>{busy ? "Сохраняем…" : "Подтвердить приёмку"}</Button>
             <Button variant="outline" disabled={busy} onClick={() => setPending(null)}>Отмена</Button></div>
         </div>}
@@ -366,7 +408,7 @@ function Spending({ expenses, addExpense }: Pick<ViewProps, "expenses" | "addExp
 }
 
 function Money({ items, show, expenses, addExpense, inventory, selectedId }: ViewProps) {
-  const debt = (o: Order) => o.sent * inventory[o.product].price - o.paid;
+  const debt = (o: Order) => o.sent * (o.price ?? inventory[o.product].price) - o.paid;
   const unpaid = items.filter(o => debt(o) > 0);
   const incoming = items.reduce((sum, o) => sum + o.paid, 0);
   const spent = expenses.reduce((sum, e) => sum + e.amount, 0);
@@ -412,16 +454,44 @@ function Dispatch({ items, show, inventory, selectedId }: ViewProps) {
 }
 
 export function SectionView(props: ViewProps) {
-  const { section, items, show, go, date, inventory, openTasks, live, expenses, selectedId } = props;
-  if (section === "orders") return items.length ? <OrderTable items={items} inventory={inventory} show={show} selectedId={selectedId}/> :
+  const { section, items, show, go, date, inventory, openTasks, live, expenses, selectedId, account, finance, filter } = props;
+  if (section === "orders") return items.length ? <OrderTable finance={finance} items={items} inventory={inventory} show={show} selectedId={selectedId}/> :
     <section className="card"><EmptyState kind="orders" title="Заказов пока нет" description={inventory.length?"Нажмите «Новый заказ», чтобы добавить первый.":"Сначала добавьте товар в разделе «Товары и склад»."}/></section>;
   if (section === "stock") return <Inventory {...props}/>;
-  if (section === "money") return <Money {...props}/>;
+  if (section === "money") {
+    const doc = filter.startsWith("doc:") ? filter.slice(4) : undefined;
+    const initial = doc ? "cash" : filter === "cash" || filter === "party" || filter === "link" || filter === "report" ? filter : undefined;
+    return <>
+      {account && <Finance account={account} initial={initial} initialDoc={doc}/>}
+      {!finance && <Money {...props}/>}
+    </>;
+  }
   if (section === "purchases") return <Supplies {...props}/>;
   if (section === "deliveries") return <Dispatch {...props}/>;
   if (section === "reports") {
+    if (finance) {
+      const { totals, book } = finance;
+      const orders = new Set(totals.docs.filter(d => d.kind === "shipment").map(d => d.order));
+      const issued = items.filter(o => orders.has(o.id));
+      return <>
+        <section className="card">
+          <div className="table-heading">
+            <h2>Итоги с {book.start.split("-").reverse().join(".")}</h2>
+            <Button variant="link" onClick={()=>go("money","report")}>Финансовый результат <ChevronRight size={16}/></Button>
+          </div>
+          <dl className="ledger-totals">
+            <Total icon={PackageCheck} label="Выручка" amount={rub(totals.revenue)}/>
+            <Total icon={Box} label="Себестоимость продаж" amount={rub(totals.cost)}/>
+            <Total icon={Wallet} label="Валовая прибыль" amount={rub(totals.gross)}/>
+            <Total icon={HandCoins} label="Управленческий результат" amount={rub(totals.result)}/>
+          </dl>
+          {totals.result == null && <p className="ledger-hint">Недостаточно данных о себестоимости для расчёта результата.</p>}
+        </section>
+        {issued.length > 0 && <OrderTable issuedOnly finance={finance} items={issued} show={show} inventory={inventory} selectedId={selectedId}/>}
+      </>;
+    }
     const issued = items.filter(o => o.sent);
-    const total = issued.reduce((sum, o) => sum + o.sent * inventory[o.product].price, 0);
+    const total = issued.reduce((sum, o) => sum + o.sent * (o.price ?? inventory[o.product].price), 0);
     const paid = items.reduce((sum, o) => sum + o.paid, 0);
     const spent = expenses.reduce((sum, e) => sum + e.amount, 0);
     return <>
@@ -452,6 +522,21 @@ export function SectionView(props: ViewProps) {
         <LineItem icon={ref === "purchases" ? Truck : ClipboardList}><strong>{title}</strong><small>{text}</small></LineItem>
         <span className="ledger-owner">{owner}</span><ChevronRight aria-hidden="true" size={17}/>
       </button>)}
+  </section>;
+  if (section === "partners" && finance) return <section className="card divide-y divide-line">
+    <div className="table-heading">
+      <h2>Справочник</h2>
+      <Button onClick={() => go("money","party")}><Plus size={16}/>Добавить контрагента</Button>
+    </div>
+    {!finance.book.parties.length && <EmptyState kind="people" title="Контрагентов пока нет"
+      description="Добавьте покупателя или поставщика во взаиморасчётах, чтобы оформить заказ или закупку."/>}
+    {finance.book.parties.map(p => <div key={p.id} className="data-row ledger-link ledger-party">
+      <LineItem icon={ContactRound}>
+        <strong>{p.name}</strong><small>{[p.buyer && "Покупатель",p.supplier && "Поставщик",p.id.slice(0,8)].filter(Boolean).join(" · ")}</small>
+        {p.details && <small>{p.details}</small>}{p.contacts && <small>{p.contacts}</small>}
+      </LineItem>
+      <Button variant="link" onClick={()=>go("money","party")}>Взаиморасчёты <ChevronRight size={16}/></Button>
+    </div>)}
   </section>;
   const documents = section === "documents";
   const placed = items.filter(o => o.status !== "draft");

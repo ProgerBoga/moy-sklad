@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import text
 
-from app import access
+from app import access, exchange, finance, valuation
 from app.access import Denied
 
 router = APIRouter()
@@ -32,6 +32,7 @@ class Product(Input):
     price: Rubles
     min: int = Field(ge=0, le=999_999_999)
     onHand: int = Field(ge=0, le=999_999_999)
+    unitCost: Positive | None = None
 
 
 class Purchase(Input):
@@ -39,11 +40,15 @@ class Purchase(Input):
     title: Name
     product: Index
     count: Count
+    party: Name | None = None
+    price: Positive | None = None
+    due: Name | None = None
 
 
 class Receive(Input):
     kind: Literal["receive"]
     index: Index
+    count: Count | None = None
 
 
 class Expense(Input):
@@ -57,6 +62,8 @@ class Draft(Input):
     customer: Name
     product: Index
     count: Count
+    party: Name | None = None
+    due: Name | None = None
 
 
 class Transition(Input):
@@ -82,6 +89,15 @@ class Correction(Input):
     product: Index
     delta: int = Field(ge=-999_999_999, le=999_999_999)
     reason: Name
+    unitCost: Positive | None = None
+
+
+class Return(Input):
+    kind: Literal["return"]
+    source: Name
+    count: Count
+    damaged: bool
+    reason: Name
 
 
 class Command(Input):
@@ -96,6 +112,8 @@ class Command(Input):
         | Fulfill
         | Assignment
         | Correction
+        | Return
+        | finance.Finance
     ) = Field(discriminator="kind")
 
 
@@ -129,8 +147,11 @@ def available_tasks(state):
 
 
 def view(user, version, state):
+    grants = finance.rights(user, state)
     if user.role == "owner":
-        return access.reply({"version": version, **state})
+        return access.reply(
+            {"version": version, "financeRights": grants, "today": finance.today(), **state}
+        )
     tasks = []
     for target, ref, kind, row in available_tasks(state):
         if row.get("worker") != str(user.id):
@@ -143,15 +164,25 @@ def view(user, version, state):
                 kind=kind,
                 sku=p["sku"],
                 title=p["title"],
-                count=row["count"] - row.get("sent", 0),
+                count=row["count"] - row.get("sent", row.get("accepted", 0)),
+                **({"partial": True} if target == "purchase" and "finance" in state else {}),
             )
         )
-    return access.reply({"version": version, "tasks": tasks})
+    result = {"version": version, "tasks": tasks}
+    if "view" in grants:
+        result.update(financeRights=grants, today=finance.today())
+        if "finance" in state:
+            result["finance"] = {**state["finance"]}
+            if "export" not in grants:
+                result["finance"]["packages"] = []
+    return access.reply(result)
 
 
 def authorize(user, state, action):
     if user.role == "owner":
         return
+    if isinstance(action, Receive) and action.count is not None and "finance" not in state:
+        forbidden()
     if action.kind in ("receive", "ready", "ship"):
         ref = action.index if isinstance(action, Receive) else action.id
         if any(
@@ -222,17 +253,23 @@ def update_order(state, action):
     elif action.kind == "ship" and status in ("ready", "partial"):
         if action.amount > min(order["count"] - order["sent"], p["reserved"], p["onHand"]):
             invalid("Нельзя выдать больше, чем осталось в заказе и на складе.")
+        if "finance" in state:
+            valuation.require_document(state, order)
         issued = sum(
-            item["sent"] * state["inventory"][item["product"]]["price"] for item in state["items"]
+            (item["sent"] - item.get("legacySent", 0))
+            * item.get("price", state["inventory"][item["product"]]["price"])
+            for item in state["items"]
         )
-        if issued + action.amount * p["price"] > SAFE_INTEGER:
+        if issued + action.amount * order.get("price", p["price"]) > SAFE_INTEGER:
             invalid("Превышена допустимая сумма продаж.")
         order["sent"] += action.amount
         p["reserved"] -= action.amount
         p["onHand"] -= action.amount
         order["status"] = "shipped" if order["sent"] == order["count"] else "partial"
     elif action.kind == "pay" and status in ("partial", "shipped"):
-        if action.amount > order["sent"] * p["price"] - order["paid"]:
+        if "finance" in state:
+            invalid("Проведите оплату в разделе «Финансы» и укажите счёт.")
+        if action.amount > order["sent"] * order.get("price", p["price"]) - order["paid"]:
             invalid("Сумма превышает долг за выданный товар.")
         order["paid"] += action.amount
     else:
@@ -241,39 +278,78 @@ def update_order(state, action):
 
 def apply(state, action, next_order, display_name):
     inventory = state["inventory"]
-    now = datetime.now().astimezone()
+    active = "finance" in state
+    now = datetime.now(finance.MOSCOW) if active else datetime.now().astimezone()
     if isinstance(action, (Purchase, Draft, Correction)) and action.product >= len(inventory):
         invalid("Выберите товар из списка.")
-    values = action.model_dump(exclude={"kind"})
+    values = action.model_dump(exclude={"kind", "unitCost"}, exclude_none=True)
     if any(isinstance(v, str) and "\x00" in v for v in values.values()):
         invalid("Недопустимый символ в названии.")
+    if not active and (
+        isinstance(action, Return)
+        or (isinstance(action, Receive) and action.count is not None)
+        or (isinstance(action, (Draft, Purchase)) and {"party", "due", "price"} & values.keys())
+        or getattr(action, "unitCost", None) is not None
+    ):
+        invalid("Сначала включите учёт в разделе «Финансы».")
     if isinstance(action, Correction):
         p = inventory[action.product]
         if not action.delta or not p["reserved"] <= p["onHand"] + action.delta <= SAFE_INTEGER:
             invalid("Проверьте количество. Нельзя списывать зарезервированный товар.")
+        if active:
+            valuation.require_value(state, action.product)
+            valuation.check_cost(action.delta, action.unitCost)
         p["onHand"] += action.delta
     elif isinstance(action, Product):
         if any(p["sku"].casefold() == action.sku.casefold() for p in inventory):
             invalid("Товар с таким артикулом уже существует.")
+        if active:
+            valuation.check_cost(action.onHand, action.unitCost)
         inventory.append({**values, "reserved": 0})
     elif isinstance(action, Purchase):
+        if active:
+            valuation.terms(state, values, "supplier", action.party, action.due, action.price)
+            values["accepted"] = 0
         state["purchases"].append({**values, "status": "В пути", "date": now.strftime("%d.%m.%Y")})
     elif isinstance(action, Receive):
         if action.index >= len(state["purchases"]) or action.index in state["received"]:
             invalid("Поставка уже принята или не найдена.")
         purchase = state["purchases"][action.index]
+        if active:
+            valuation.require_document(state, purchase)
+        left = purchase["count"] - purchase.get("accepted", 0)
+        count = left if action.count is None else action.count
+        if count > left:
+            invalid("Количество превышает остаток по поставке.")
         product = inventory[purchase["product"]]
-        balance = product["onHand"] + purchase["count"]
+        balance = product["onHand"] + count
         if balance > SAFE_INTEGER:
             invalid("Превышен допустимый остаток товара.")
         product["onHand"] = balance
-        purchase["status"] = "Принято"
-        state["received"].append(action.index)
+        if active:
+            purchase["accepted"] = purchase["count"] - left + count
+        purchase["status"] = "Принято" if count == left else "Частично"
+        if count == left:
+            state["received"].append(action.index)
+    elif isinstance(action, Return):
+        _, order, _ = valuation.return_terms(state, action.source, action.count)
+        product = inventory[order["product"]]
+        if not action.damaged:
+            if product["onHand"] + action.count > SAFE_INTEGER:
+                invalid("Превышен допустимый остаток товара.")
+            product["onHand"] += action.count
+        order["returned"] = order.get("returned", 0) + action.count
     elif isinstance(action, Expense):
+        if active:
+            invalid("Проведите выплату в разделе «Финансы» и укажите счёт.")
         if sum(e["amount"] for e in state["expenses"]) + action.amount > SAFE_INTEGER:
             invalid("Превышена допустимая сумма расходов.")
         state["expenses"].insert(0, values)
     elif isinstance(action, Draft):
+        if active:
+            price = inventory[action.product]["price"] * 100
+            valuation.terms(state, values, "buyer", action.party, action.due, price)
+            values["paidKop"] = 0
         state["items"].insert(
             0,
             {
@@ -366,7 +442,9 @@ def post_warehouse(request: Request, body: Command):
             """),
             params,
         ).first()
-        action = body.action.model_dump()
+        action = body.action.model_dump(exclude_none=True, by_alias=True)
+        if isinstance(body.action, finance.Finance):
+            finance.authorize(user, state, body.action.entry)
         if stored:
             if (
                 stored.actor_id != user.id
@@ -375,17 +453,32 @@ def post_warehouse(request: Request, body: Command):
             ):
                 raise Denied(409, "KEY_REUSED", "Этот ключ уже использован для другой команды.")
             return view(user, version, state)
-        authorize(user, state, body.action)
+        if not isinstance(body.action, finance.Finance):
+            authorize(user, state, body.action)
         if body.version != version:
             raise Denied(
                 409, "STALE_VERSION", "Склад изменился. Обновите данные и повторите действие."
             )
-        if isinstance(body.action, Assignment):
+        if isinstance(body.action, finance.Finance):
+            finance.apply(conn, uid, user, state, body.action.entry, request_id)
+        elif isinstance(body.action, Assignment):
             assign(conn, uid, state, body.action)
         else:
             next_order = apply(state, body.action, next_order, user.display_name)
+            if "finance" in state:
+                finance.record_stock(state, body.action, user, request_id)
         persist(conn, params, version, next_order, state, action)
         return view(user, version + 1, state)
+
+
+@router.get("/finance/packages/{package}")
+def download_package(request: Request, package: UUID):
+    access.check_origin(request)
+    with access.access_engine().begin() as conn:
+        user, uid = member(conn, request)
+        _, _, state = load(conn, uid)
+        finance.require(user, state, "view", "export")
+        return access.reply(exchange.download(conn, uid, package))
 
 
 @router.get("/warehouse/history")

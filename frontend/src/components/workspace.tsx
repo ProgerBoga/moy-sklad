@@ -13,6 +13,8 @@ import { Button } from "./ui/button";
 import { Attention, Overview, hasAlerts, type Navigate } from "./overview";
 import { Details, Empty, NewOrder, OrderTable } from "./orders";
 import { SectionView } from "./sections";
+import { Finance } from "./finance";
+import { report } from "@/lib/finance";
 import { match, orderNumber, sections, stock, type Section, type Order } from "@/lib/demo";
 
 import { replay, remainingTasks, type Operation } from "@/lib/day";
@@ -63,18 +65,25 @@ function Updates({account}:{account:Live}) {
   </div>;
 }
 
-function Employee({account}:{account:Live}) {
+function Employee({account, section}:{account:Live; section:Section}) {
+  const { page, go, main, leaving } = useWorkspaceNavigation(section, useCallback(() => {}, []));
+  const canView = account.data.financeRights?.includes("view") && !!account.data.finance;
+  const showFinance = canView && page.section === "money";
   return <div className="worker-shell">
     <header><Brand/><strong>{account.user.displayName}<small>Сотрудник</small></strong>
       <Button variant="outline" onClick={account.logout}><LogOut size={17}/>Выйти</Button>
     </header>
-    <main data-motion="intro">
-      <div className="heading"><h1>Мои поручения</h1>
+    <main id="workspace" tabIndex={-1} ref={main} key={page.section}
+      inert={leaving} data-exiting={leaving || undefined} data-motion={page.motion} data-section={page.section}>
+      <div className="heading"><h1>{showFinance ? "Финансы" : "Мои поручения"}</h1>
+        {canView && <Button onClick={()=>go(showFinance ? "tasks" : "money")}>
+          {showFinance ? "Мои поручения" : "Финансы"}
+        </Button>}
         <Button variant="outline" onClick={()=>location.reload()}><RefreshCw size={16}/>Обновить список</Button>
       </div>
       <div className="view">
         <Updates account={account}/>
-        <MyTasks account={account}/>
+        {showFinance ? <Finance account={account}/> : <MyTasks account={account}/>}
         <Dialog.Root>
           <Dialog.Trigger asChild><Button variant="link"><BookOpen size={18}/>Как пользоваться</Button></Dialog.Trigger>
           <Dialog.Portal>
@@ -93,7 +102,7 @@ function Employee({account}:{account:Live}) {
 }
 
 function WorkspaceBody(props:PageProps & {account?:Live}) {
-  return props.account?.user.role==="worker"?<Employee account={props.account}/>:<Dashboard {...props}/>;
+  return props.account?.user.role==="worker"?<Employee account={props.account} section={props.section}/>:<Dashboard {...props}/>;
 }
 
 function Dashboard({section, day, account}:PageProps & {account?:Live}) {
@@ -120,10 +129,17 @@ function Dashboard({section, day, account}:PageProps & {account?:Live}) {
   const [reset, setReset] = useState(false);
   const demo = useMemo(() => live ? null : replay(log), [log,live]);
   const { inventory, items: saved, received, expenses } = account?.data ?? demo!;
+  const book = account?.data.finance;
+  const today = account?.data.today;
+  const finance = useMemo(() => book && today ? {
+    book, today, totals: report(book, book.start, today),
+  } : undefined, [book, today]);
+  const labels = live ? {...sections, money: "Финансы"} : sections;
   const items = [...drafts, ...saved];
   const openTasks = live ? [] : remainingTasks(saved, received);
-  const alertKey = JSON.stringify(inventory.filter(p => p.onHand-p.reserved < p.min).map(p => [p.sku,p.onHand-p.reserved]));
-  const summary = { live, items, inventory, received, taskCount: openTasks.length,
+  const alertKey = JSON.stringify([inventory.filter(p => p.onHand-p.reserved < p.min).map(p => [p.sku,p.onHand-p.reserved]),
+    finance?.totals.docs.filter(doc => doc.overdue).map(doc => [doc.id,doc.debt])]);
+  const summary = { live, items, inventory, received, finance, taskCount: openTasks.length,
     expense: expenses.reduce((sum, e) => sum + e.amount, 0) };
   // A deleted draft disappears from the list before the panel has finished closing.
   const selected = typeof panel === "object"
@@ -191,12 +207,12 @@ function Dashboard({section, day, account}:PageProps & {account?:Live}) {
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
   function navLink([to,Icon]: readonly [Section, typeof Boxes]) {
-    return <a key={to} href={to === "today" ? "/" : "/" + to} title={sections[to]} aria-label={sections[to]}
+    return <a key={to} href={to === "today" ? "/" : "/" + to} title={labels[to]} aria-label={labels[to]}
       onClick={e => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault(); go(to);
       }} aria-current={active === to ? "page" : undefined}>
-      <Icon/><span>{sections[to]}</span>{to === "tasks" && openTasks.length > 0 && <b>{openTasks.length}</b>}
+      <Icon/><span>{labels[to]}</span>{to === "tasks" && openTasks.length > 0 && <b>{openTasks.length}</b>}
     </a>;
   }
   function tool(id:"team"|"guide"|"assign"|"history"|"adjust",Icon:typeof Boxes) {
@@ -252,7 +268,7 @@ function Dashboard({section, day, account}:PageProps & {account?:Live}) {
       <main id="workspace" tabIndex={-1} ref={main} key={page.section}
         inert={leaving} data-exiting={leaving || undefined} data-motion={page.motion} data-section={page.section}>
         {page.section !== "today" && <div className="heading">
-          <div className="title"><h1>{sections[page.section]}</h1>
+          <div className="title"><h1>{labels[page.section]}</h1>
           </div>
           {inventory.length ? <Button className="new-order" onClick={() => open("create")}>
             <Plus size={18}/>Новый заказ
@@ -263,14 +279,15 @@ function Dashboard({section, day, account}:PageProps & {account?:Live}) {
         {warning && <p role="alert" className="note">{warning}</p>}<div className="view">
           {page.section === "today" ? <>
             <Overview {...summary} go={go} date={date} createOrder={()=>open("create")}/>
-            {items.length > 0 && <OrderTable selectedId={selected?.id} inventory={inventory} items={items} show={show} more={() => go("orders")}/>}
+            {items.length > 0 && <OrderTable finance={finance} selectedId={selected?.id} inventory={inventory} items={items} show={show} more={() => go("orders")}/>}
           </> : account && page.section==="tasks" ? <section className="card task-card">
             <Assignments account={account} team={()=>open("team")}/>
-          </section> : <SectionView selectedId={selected?.id} inventory={inventory} live={live} purchases={account?.data.purchases}
+          </section> : <SectionView selectedId={selected?.id} inventory={inventory} live={live} account={account} finance={finance} purchases={account?.data.purchases}
             adjust={account && (()=>open("adjust"))}
             createProduct={account && (data => account.send({kind:"product", ...data}))}
             createPurchase={account && (data => account.send({kind:"purchase", ...data}))} received={received} expenses={expenses} openTasks={openTasks}
-            receive={index => record({ kind: "receive", index })}
+            receive={(index,count) => account && count !== undefined
+              ? account.send({ kind: "receive", index, count }) : record({ kind: "receive", index })}
             addExpense={(title, amount) => record({ kind: "expense", title, amount })} key={page.revision} section={page.section} items={items} show={show} filter={page.filter} lowOnly={page.lowOnly} go={go} date={date}/>}
         </div>
       </main>
@@ -280,7 +297,7 @@ function Dashboard({section, day, account}:PageProps & {account?:Live}) {
         <Dialog.Overlay className="overlay"/>
         <Dialog.Content className={panel === "menu" ? "sheet menu-sheet" : "sheet"} aria-describedby={undefined} inert={!sheet?.open}
           onOpenAutoFocus={e => {
-            const input = document.querySelector<HTMLInputElement>(".sheet input");
+            const input = document.querySelector<HTMLElement>(".sheet input:enabled, .sheet select:enabled");
             if (input) { e.preventDefault(); input.focus(); }
           }}
           onCloseAutoFocus={e => {
@@ -303,12 +320,14 @@ function Dashboard({section, day, account}:PageProps & {account?:Live}) {
           {panel==="guide" && <Guide/>}
           {panel === "search" && <Finder inventory={inventory} items={items} show={show} go={go}/>}
           {panel === "alerts" && <Attention {...summary} go={go}/>}
-          {panel === "create" && <NewOrder inventory={inventory} live={live} id={Math.max(0,...items.map(o => o.id)) + 1} save={async o => {
-            if (account) return account.send({kind:"draft",customer:o.customer,product:o.product,count:o.count},
+          {panel === "create" && <NewOrder inventory={inventory} live={live} finance={finance} go={go}
+            id={Math.max(0,...items.map(o => o.id)) + 1} save={async o => {
+            if (account) return account.send({kind:"draft",customer:o.customer,product:o.product,count:o.count,
+              ...(o.party && {party:o.party,due:o.due})},
               result => show(result.items[0]));
             setDrafts([o,...drafts]); show(o); return "";
           }}/>}
-          {selected && <Details inventory={inventory} live={live} key={selected.id} order={selected}
+          {selected && <Details inventory={inventory} live={live} key={selected.id} order={selected} finance={finance} go={go}
             available={inventory[selected.product].onHand - inventory[selected.product].reserved}
             act={(kind, amount) => kind === "reserve"
               ? record({ kind, amount, id: selected.id, product: selected.product, customer: selected.customer })

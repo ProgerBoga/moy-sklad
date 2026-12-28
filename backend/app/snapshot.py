@@ -1,4 +1,4 @@
-"""Local data-only snapshots for the two supported warehouse schema revisions."""
+"""Local data-only snapshots for supported warehouse schema revisions."""
 
 import argparse
 import hashlib
@@ -14,6 +14,14 @@ FORMAT = "moy-sklad-copy-1"
 TABLES = {
     "0003_warehouse": ("app_user", "warehouse", "warehouse_event"),
     "0004_team": ("app_user", "warehouse", "warehouse_event", "staff_event"),
+    "0005_finance": (
+        "app_user",
+        "warehouse",
+        "warehouse_event",
+        "staff_event",
+        "finance_package",
+        "finance_export_item",
+    ),
 }
 EXCLUDED = ("user_session", "login_limit")
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,7 +51,7 @@ def schema(conn):
         "SELECT version_num, current_database() FROM public.alembic_version"
     ).one_or_none()
     if not result or result[0] not in TABLES:
-        raise Refused("Поддерживаются только версии 0003_warehouse и 0004_team.")
+        raise Refused("Поддерживаются версии 0003_warehouse, 0004_team и 0005_finance.")
     return result
 
 

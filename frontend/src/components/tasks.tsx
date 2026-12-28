@@ -41,7 +41,7 @@ export function Assignments({account, team}:{account:Live; team:()=>void}) {
 
   const lines:Line[] = [];
   purchases.forEach((p,ref)=>{
-    if (!received.includes(ref)) lines.push({...inventory[p.product],worker:p.worker,ref,count:p.count,target:"purchase",kind:"receive"});
+    if (!received.includes(ref)) lines.push({...inventory[p.product],worker:p.worker,ref,count:p.count-(p.accepted??0),target:"purchase",kind:"receive"});
   });
   for (const o of items) {
     if (["picking","ready","partial"].includes(o.status)) lines.push({...inventory[o.product],worker:o.worker,
@@ -49,7 +49,7 @@ export function Assignments({account, team}:{account:Live; team:()=>void}) {
   }
   const found = lines.filter(t=>match(query,t.sku,t.title,t.target==="order"?"Заказ "+orderNumber(t.ref):"Поставка № "+(t.ref+1)));
   return <div className="order-form">
-    <p>Выберите, кому поручить приёмку или сборку и выдачу заказа. Сотрудник увидит только свои поручения без цен и контактов.</p>
+    <p>Выберите, кому поручить приёмку или сборку и выдачу заказа. В поручениях нет цен и контактов. Доступ к финансам настраивается отдельно в разделе «Сотрудники».</p>
     {!staff && !error && <p role="status">Загружаем сотрудников…</p>}
     {error && <div role="alert">{error}</div>}
     {notice && <strong role="status" className="ledger-good">{notice}</strong>}
@@ -100,16 +100,16 @@ function TaskCard({task:t,account,done}:{task:Task;account:Live;done:(text:strin
       e.preventDefault();
       if (!valid || busy) return;
       setBusy(true);
-      const message=await account.send(t.kind==="receive" ? {kind:t.kind,index:t.ref} :
+      const message=await account.send(t.kind==="receive" ? {kind:t.kind,index:t.ref,...(t.partial && {count:n})} :
         t.kind==="ready" ? {kind:t.kind,id:t.ref} : {kind:t.kind,id:t.ref,amount:n});
       if (message) setError(message);
       else done(t.kind==="receive"?"Принято "+n+" шт.":t.kind==="ready"?"Заказ собран. Проверьте его перед выдачей.":"Выдано "+n+" шт.");
       setBusy(false);
     }}>
-      {t.kind==="ship" && <label>Количество, шт.<input type="number" autoFocus min={1} max={t.count} required value={amount}
+      {(t.kind==="ship" || t.partial) && <label>Количество, шт.<input type="number" autoFocus min={1} max={t.count} required value={amount}
         onChange={e=>setAmount(e.target.value)} disabled={busy}/></label>}
       <p>{t.kind==="ship" ? valid ? "Со склада уйдёт "+n+" шт. Останется выдать "+(t.count-n)+" шт." : "Введите целое число от 1 до "+t.count+"." :
-        t.kind==="receive" ? "Остаток увеличится на "+n+" шт. Подтвердите, только если всё на месте." :
+        t.kind==="receive" ? valid ? "Остаток увеличится на "+n+" шт. Останется принять "+(t.count-n)+" шт." : "Введите целое число от 1 до "+t.count+"." :
         "Проверьте все "+n+" шт. После сборки заказ можно будет выдать."}</p>
       {error && <div role="alert">{error}</div>}
       <Button disabled={!valid || busy}>{busy?"Сохраняем…":confirm}</Button>

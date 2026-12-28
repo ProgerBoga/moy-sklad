@@ -5,15 +5,18 @@ import { useEffect, useRef, useState, type ComponentType } from "react";
 import { ArrowRight, LockKeyhole } from "lucide-react";
 import { Button } from "./ui/button";
 import type { Order, stock, purchases } from "@/lib/demo";
+import type { Book, Right } from "@/lib/finance";
 import "./login.css";
 
 type Session = { userId: string; displayName: string; role: "owner"|"worker"; csrfToken: string; expiresAt: string };
-export type Task = { target:"purchase"|"order"; ref:number; kind:"receive"|"ready"|"ship"; sku:string; title:string; count:number };
+export type Task = { target:"purchase"|"order"; ref:number; kind:"receive"|"ready"|"ship"; sku:string; title:string; count:number; partial?:boolean };
 type Assigned = {worker?:string};
-type Data = { tasks?:Task[]; inventory: typeof stock; items: (Order & Assigned)[]; received: number[]; purchases: (typeof purchases[number] & Assigned)[];
+export type Purchase = typeof purchases[number] & Assigned & { accepted?:number; party?:string; price?:number; due?:string };
+type Data = { tasks?:Task[]; inventory: typeof stock; items: (Order & Assigned)[]; received: number[]; purchases: Purchase[];
+  today:string; financeRights:Right[]; financeGrants?:Record<string,Right[]>; finance?:Book;
   version: number; expenses: {title:string; amount:number}[] };
 type Account = { user: Session; data: Data };
-type Command = {kind: string; [key:string]: string | number};
+type Command = {kind: string; [key:string]: unknown};
 export type Live = Account & {
   send: (action: Command, done?: (data:Data)=>void) => Promise<string>;
   logout: () => Promise<void>;
@@ -99,6 +102,17 @@ export function Login<T extends object>({screen:Screen, page}:{screen:ComponentT
         const result = await api<{version:number;userId:string}>("warehouse/version",undefined,user);
         if (!active || pending.current) return;
         if (result.userId !== user.userId) { location.reload(); return; }
+        // A permission change may have removed financial reports from this employee's view.
+        if (result.version !== data.version && user.role === "worker" && data.finance) {
+          const current = await api<Data>("warehouse",undefined,user);
+          if (!active || pending.current) return;
+          if (!current.finance || data.financeRights.some(right => !current.financeRights.includes(right))) {
+            setAccount({user, data:current});
+            setSyncRevision(n => n + 1);
+            setNotice("Права на финансы изменились. Доступные действия обновлены.");
+            return;
+          }
+        }
         setNotice(result.version !== data.version
           ? "Склад изменился. Обновите данные перед следующей операцией." : "");
       } catch (e) {

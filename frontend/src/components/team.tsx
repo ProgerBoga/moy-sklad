@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { CircleCheck, KeyRound, UserPlus } from "lucide-react";
 import type { Live } from "./login";
+import type { Right } from "@/lib/finance";
 import { Button } from "./ui/button";
 import { EmptyState } from "./ui/empty-state";
 import "./team.css";
@@ -28,6 +29,62 @@ const success = {
   create: "Учётная запись создана.", password: "Пароль изменён.",
   blocked: "Доступ отключён.", active: "Доступ восстановлен.",
 };
+
+export const rightLabels: Record<Right,string> = {
+  view: "Видеть остатки денег, цены, долги и прибыль",
+  create: "Создавать операции",
+  post: "Проводить операции",
+  correct: "Исправлять проведённые записи",
+  export: "Выгружать данные для бухгалтерии",
+};
+
+function FinanceRights({member, account}:{member:Member; account:Live}) {
+  const granted = account.data.financeGrants?.[member.id] ?? [];
+  const [rights,setRights] = useState<Right[]>(granted);
+  const [review,setReview] = useState(false);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState("");
+  const [notice,setNotice] = useState("");
+  const changed = granted.length !== rights.length || rights.some(r => !granted.includes(r));
+  const view = rights.includes("view");
+  return <details className="team-finance">
+    <summary>Финансы · {granted.length ? "Права доступа ("+granted.length+")" : "Нет доступа"}</summary>
+    <form onSubmit={async e=>{
+      e.preventDefault();
+      if (busy || !changed) return;
+      if (!review) {setReview(true); return;}
+      setBusy(true);
+      setError("");
+      const message = await account.send({kind:"finance",entry:{op:"rights",worker:member.id,rights}});
+      setBusy(false);
+      if (message) { setError(message); return; }
+      setNotice("Права сохранены");
+      setReview(false);
+    }}>
+      {(Object.keys(rightLabels) as Right[]).map(right=><label key={right}>
+        <input type="checkbox" checked={rights.includes(right)}
+          disabled={busy || review || (right !== "view" && !view) || (right === "correct" && !rights.includes("post"))} onChange={e=>{
+            setNotice(""); setError("");
+            setRights(e.target.checked ? [...rights,right] : right === "view" ? [] :
+              rights.filter(r=>r!==right && !(right==="post" && r==="correct")));
+          }}/>
+        {rightLabels[right]}
+      </label>)}
+      {view && !review && <small>Для исправлений нужно право проведения. Без него сотрудник с правом создания может готовить черновики.</small>}
+      {review && <p className="team-effect">{view
+        ? "Разрешить сотруднику «"+member.displayName+"» видеть финансовую информацию и выполнять отмеченные действия?"
+        : "Закрыть сотруднику «"+member.displayName+"» доступ ко всем финансовым данным?"}</p>}
+      {notice && <small role="status">{notice}</small>}
+      {error && <p role="alert">{error}</p>}
+      {changed && <div className="team-actions">
+        <Button type="submit" disabled={busy}>{busy ? "Сохраняем…" : review ? "Подтвердить права" : "Изменить права"}</Button>
+        <Button type="button" disabled={busy} variant="outline" onClick={()=>{
+          setRights(granted);setReview(false);setError("");
+        }}>Отмена</Button>
+      </div>}
+    </form>
+  </details>;
+}
 
 function MemberForm({ account, action, close }: {
   account: Live; action: Action; close: (updated?: Member) => void;
@@ -175,6 +232,7 @@ export function Team({ account }: {account: Live}) {
           <span className={active ? "status shipped" : "status draft"}>{active ? "Есть доступ" : "Доступ отключён"}</span>
           <small>Логин · {m.login}</small>
         </div>
+        {active && account.data.finance && <FinanceRights member={m} account={account}/>}
         <div className="team-actions">
           <Button variant="outline" disabled={loading} onClick={() => setAction({kind: "password", member: m})}><KeyRound size={16}/>Сменить пароль</Button>
           <Button variant="link" disabled={loading} onClick={() => setAction({kind: change, member: m})}>{labels[change]}</Button>
