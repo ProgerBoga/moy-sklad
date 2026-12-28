@@ -13,7 +13,6 @@ type Assigned = {worker?:string};
 type Data = { tasks?:Task[]; inventory: typeof stock; items: (Order & Assigned)[]; received: number[]; purchases: (typeof purchases[number] & Assigned)[];
   version: number; expenses: {title:string; amount:number}[] };
 type Account = { user: Session; data: Data };
-type Credentials = {login:string; password:string; otp?:string};
 type Command = {kind: string; [key:string]: string | number};
 export type Live = Account & {
   send: (action: Command, done?: (data:Data)=>void) => Promise<string>;
@@ -23,7 +22,7 @@ export type Live = Account & {
 };
 
 class Failure extends Error {
-  constructor(public status:number, message:string, public code?:string) { super(message); }
+  constructor(public status:number, message:string) { super(message); }
 }
 
 async function api<T>(path:string, body?:object, user?:Session, key?:string):Promise<T> {
@@ -38,7 +37,7 @@ async function api<T>(path:string, body?:object, user?:Session, key?:string):Pro
     body:body ? JSON.stringify(body) : undefined,
   });
   const result = await response.json();
-  if (!response.ok) throw new Failure(response.status, result.message || "Не удалось выполнить действие.", result.code);
+  if (!response.ok) throw new Failure(response.status, result.message || "Не удалось выполнить действие.");
   return result;
 }
 
@@ -47,22 +46,12 @@ export function Login<T extends object>({screen:Screen, page}:{screen:ComponentT
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
-  const [otpRequired,setOtpRequired] = useState(false);
-  const otpInput = useRef<HTMLInputElement>(null);
-  const loginInput = useRef<HTMLInputElement>(null);
   const [notice,setNotice] = useState("");
   const [syncRevision,setSyncRevision] = useState(0);
   const pending = useRef(false);
   const retry = useRef({payload:"",key:""});
 
-  useEffect(() => {
-    if (otpRequired && !busy) {
-      otpInput.current?.focus();
-      otpInput.current?.select();
-    }
-  }, [otpRequired,busy]);
-
-  async function connect(credentials?:Credentials) {
+  async function connect(credentials?:{login:string;password:string}) {
     setBusy(true);
     setError("");
     try {
@@ -70,7 +59,6 @@ export function Login<T extends object>({screen:Screen, page}:{screen:ComponentT
       if (!["owner","worker"].includes(user.role)) throw new Failure(403,"Нет доступа к складу.");
       const data = await api<Data>("warehouse",undefined,user);
       if ((user.role==="worker") !== Array.isArray(data.tasks)) throw new Failure(403,"Сеанс изменился. Войдите снова.");
-      setOtpRequired(false);
       setAccount({user,data});
       setNotice("");
       if (credentials) {
@@ -79,16 +67,6 @@ export function Login<T extends object>({screen:Screen, page}:{screen:ComponentT
       }
     } catch (e) {
       setAccount(null);
-      if (credentials && e instanceof Failure && e.status === 401) {
-        if (e.code === "OTP_REQUIRED") {
-          setOtpRequired(true);
-          return;
-        }
-        if (credentials.otp && e.code === "LOGIN_FAILED") {
-          setError("Код неверный или устарел. Введите новый код или нажмите «Назад», чтобы проверить логин и пароль.");
-          return;
-        }
-      }
       if (credentials || !(e instanceof Failure && e.status === 401)) {
         setError(e instanceof Failure ? (e.status===401 ? "Не удалось войти. Проверьте логин и пароль или обратитесь к администратору." : e.message) : "Нет связи с сервером. Проверьте запуск склада.");
       }
@@ -208,53 +186,26 @@ export function Login<T extends object>({screen:Screen, page}:{screen:ComponentT
         <div className="login-caption" aria-hidden="true"><span/>Склад под контролем</div>
       </div>
       {loading ? <div role="status">Проверяем сеанс…</div> :
-      <form className="order-form" aria-busy={busy} noValidate={otpRequired} onSubmit={event=>{
+      <form className="order-form" aria-busy={busy} onSubmit={event=>{
         event.preventDefault();
         if (busy) return;
         const fields=new FormData(event.currentTarget);
-        const credentials:Credentials = {login:String(fields.get("login")),password:String(fields.get("password"))};
-        if (otpRequired) {
-          const code = String(fields.get("otp"));
-          if (!/^[0-9]{6}$/.test(code)) {
-            setError("Введите ровно шесть цифр от 0 до 9.");
-            otpInput.current?.focus();
-            otpInput.current?.select();
-            return;
-          }
-          credentials.otp = code;
-        }
-        void connect(credentials);
+        void connect({login:String(fields.get("login")),password:String(fields.get("password"))});
       }}>
-        <h1>{otpRequired ? "Подтвердите вход" : "Вход в систему"}</h1>
+        <h1>Вход в систему</h1>
         {process.env.NEXT_PUBLIC_SKLAD_TRIAL === "1" &&
           <p className="trial-note">Пробный склад. Используйте только тестовые данные и отдельный пароль.</p>}
-        <label hidden={otpRequired}>Логин
-          <input ref={loginInput} placeholder="Введите логин" name="login" autoComplete="username"
-            readOnly={busy || otpRequired} required maxLength={1000}/>
+        <label>Логин
+          <input placeholder="Введите логин" name="login" autoComplete="username"
+            readOnly={busy} required maxLength={1000}/>
         </label>
-        <label hidden={otpRequired}>Пароль
+        <label>Пароль
           <input placeholder="Введите пароль" type="password" name="password" autoComplete="current-password"
-            readOnly={busy || otpRequired} required maxLength={1000}/>
+            readOnly={busy} required maxLength={1000}/>
         </label>
-        {otpRequired && <>
-          <p id="otp-hint">Откройте приложение для подтверждения входа и введите текущий шестизначный код.</p>
-          <label>Код из приложения
-            <input ref={otpInput} name="otp" type="text" inputMode="numeric" autoComplete="one-time-code"
-              required readOnly={busy} pattern="[0-9]{6}" maxLength={6} aria-invalid={!!error}
-              aria-describedby={error ? "otp-hint login-error" : "otp-hint"}
-              onChange={() => { if (error) setError(""); }}/>
-          </label>
-        </>}
-        {error && <p id="login-error" role="alert">{error}</p>}
-        <div className="login-actions">
-          <Button type="submit" disabled={busy}>{busy?"Проверяем…":"Войти"}<ArrowRight size={17}/></Button>
-          {otpRequired && <Button type="button" variant="outline" disabled={busy} onClick={()=>{
-            setOtpRequired(false);
-            setError("");
-            requestAnimationFrame(() => loginInput.current?.focus());
-          }}>Назад</Button>}
-        </div>
-        {!otpRequired && <small><LockKeyhole size={17}/>Для входа нужен личный логин. Если забыли пароль, попросите администратора склада задать новый.</small>}
+        {error && <p role="alert">{error}</p>}
+        <Button type="submit" disabled={busy}>{busy?"Проверяем…":"Войти"}<ArrowRight size={17}/></Button>
+        <small><LockKeyhole size={17}/>Для входа нужен личный логин. Если забыли пароль, попросите администратора склада задать новый.</small>
       </form>}
     </section>
   </div>;

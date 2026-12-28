@@ -4,7 +4,6 @@ import hashlib
 import os
 import re
 import secrets
-from datetime import UTC, datetime
 from uuid import uuid4
 
 from argon2 import PasswordHasher
@@ -41,7 +40,6 @@ class Login(BaseModel):
     model_config = ConfigDict(extra="forbid", str_min_length=1, str_max_length=1000)
     login: str
     password: str = Field(repr=False)
-    otp: str | None = Field(default=None, repr=False)
 
 
 class Denied(Exception):
@@ -159,45 +157,13 @@ def revoke(conn, token):
     )
 
 
-def check_second_factor(conn, user, body):
-    if not db.on_vercel():
-        return
-    if user.role != "owner":
-        if "otp" in body.model_fields_set:
-            raise Denied(400, "INVALID_REQUEST", "Проверьте параметры входа.")
-        return
-
-    import pyotp
-
-    # A trial has exactly one owner. Never accept a missing key as password-only access.
-    secret = os.getenv("SKLAD_OWNER_TOTP", "")
-    if not re.fullmatch(r"[A-Z2-7]{32}", secret):
-        raise Denied(503, "UNAVAILABLE", "Вход администратора ещё не настроен.")
-    if body.otp is None:
-        raise Denied(401, "OTP_REQUIRED", "Введите код из приложения.")
-    totp = pyotp.TOTP(secret)
-    now = datetime.now(UTC)
-    if not re.fullmatch(r"[0-9]{6}", body.otp) or not totp.verify(body.otp, for_time=now):
-        raise Denied(401, "LOGIN_FAILED", "Не удалось войти.")
-    # Claim this time step atomically with the session, even across different instances.
-    claimed = conn.scalar(
-        text("""
-            INSERT INTO login_limit (bucket, attempts) VALUES (:key, 1)
-            ON CONFLICT DO NOTHING RETURNING attempts
-        """),
-        {"key": f"totp:{user.id}:{totp.timecode(now)}"},
-    )
-    if not claimed:
-        raise Denied(401, "LOGIN_FAILED", "Не удалось войти.")
-
-
 @router.post("/session")
 def sign_in(request: Request, body: Login):
     check_origin(request)
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise Denied(400, "INVALID_REQUEST", "Требуется JSON.")
     login = body.login.strip().casefold()
-    if "\x00" in login or ("otp" in body.model_fields_set and not db.on_vercel()):
+    if "\x00" in login:
         raise Denied(400, "INVALID_REQUEST", "Проверьте параметры входа.")
     if not charge(login):
         raise Denied(429, "TRY_LATER", "Повторите вход через минуту.")
@@ -227,7 +193,6 @@ def sign_in(request: Request, body: Login):
         ).first()
         if not user:
             raise Denied(401, "LOGIN_FAILED", "Не удалось войти.")
-        check_second_factor(conn, user, body)
         if old := request.cookies.get(COOKIE):
             revoke(conn, old)
         expires = conn.scalar(

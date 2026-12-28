@@ -344,34 +344,28 @@ def test_bootstrap_only_once(monkeypatch, length):
         conn.rollback()
 
 
-def test_vercel_owner_totp_and_staff(monkeypatch, team, worker):
-    import pyotp
-
+def test_vercel_password_login_for_owner_and_worker(monkeypatch, team, worker):
     _, owner, _ = team
     _, staff = worker
-    instant = datetime(2026, 1, 1, tzinfo=UTC)
-    monkeypatch.setattr("app.access.datetime", SimpleNamespace(now=lambda tz: instant))
     host = "isolated-trial.vercel.app"
     origin = "https://" + host
     monkeypatch.setenv("VERCEL", "1")
     monkeypatch.setenv("VERCEL_ENV", "production")
     monkeypatch.setenv("VERCEL_PROJECT_PRODUCTION_URL", host)
-    monkeypatch.delenv("SKLAD_OWNER_TOTP", raising=False)
     with TestClient(app, base_url=origin, headers={"Origin": origin}) as client:
         assert client.get("/api/v1/warehouse").status_code == 401
-        assert client.post(SESSION, json=owner).status_code == 503
-        secret = pyotp.random_base32()
-        monkeypatch.setenv("SKLAD_OWNER_TOTP", secret)
-        challenge = client.post(SESSION, json=owner)
-        assert challenge.status_code == 401 and challenge.json()["code"] == "OTP_REQUIRED"
+        assert client.post(SESSION, json={"login": owner["login"]}).status_code == 422
+        wrong = client.post(SESSION, json={**owner, "password": "wrong"})
+        assert wrong.status_code == 401 and wrong.json()["code"] == "LOGIN_FAILED"
+        assert client.post(SESSION, json={**owner, "otp": "123456"}).status_code == 422
         assert COOKIE not in client.cookies
-        assert client.post(SESSION, json={**owner, "otp": "abcdef"}).status_code == 401
-        otp = pyotp.TOTP(secret).at(instant)
-        login = client.post(SESSION, json={**owner, "otp": otp})
+        login = client.post(SESSION, json=owner)
         assert login.status_code == 200 and login.json()["role"] == "owner"
         assert client.get("/api/v1/warehouse").status_code == 200
-        client.cookies.clear()
-        assert client.post(SESSION, json={**owner, "otp": otp}).status_code == 401
-        assert COOKIE not in client.cookies
-        assert client.post(SESSION, json=staff).status_code == 200
+        assert client.get(STAFF).status_code == 200
+        headers = {"X-CSRF-Token": login.json()["csrfToken"]}
+        assert client.post(LOGOUT, headers=headers).status_code == 200
+        assert client.get(SESSION).status_code == 401
+        login = client.post(SESSION, json=staff)
+        assert login.status_code == 200 and login.json()["role"] == "worker"
         assert client.get(STAFF).status_code == 403

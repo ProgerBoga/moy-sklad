@@ -98,6 +98,6 @@ $env:SKLAD_ORIGIN = 'https://localhost:8443'
 python -m uvicorn app.local:app --host 127.0.0.1 --port 8443 --no-proxy-headers --ssl-certfile $env:TLS_CERT --ssl-keyfile $env:TLS_KEY
 ```
 
-Отправляйте POST с точным заголовком Origin. Вход — `POST /api/v1/session` с JSON-полями login и password. Сохраните cookie в клиенте. Проверка — `GET /api/v1/session`, список сотрудников владельца — `GET /api/v1/staff`. Для `POST /api/v1/session/logout` передайте csrfToken из ответа сеанса в X-CSRF-Token. Удалённый вход и OTP пока закрыты.
+Отправляйте POST с точным заголовком Origin. Вход — `POST /api/v1/session` с JSON-полями login и password. Сохраните cookie в клиенте. Проверка — `GET /api/v1/session`, список сотрудников владельца — `GET /api/v1/staff`. Для `POST /api/v1/session/logout` передайте csrfToken из ответа сеанса в X-CSRF-Token. В [пробной версии на Vercel](docs/VERCEL_TRIAL.md) используются те же два поля без дополнительного кода.
 
 Для интеграционных тестов нужна **отдельная пустая тестовая база** после миграций, до создания владельца. Тестовая роль должна владеть таблицами и иметь возможность выполнить SET ROLE moy_sklad_api. Установите `$env:RUN_PG_TESTS = '1'` и выполните `python -m pytest -q`. Без флага проверки PostgreSQL пропускаются. Тесты изменяют данные и счётчики входа.
