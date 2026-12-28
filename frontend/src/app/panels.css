@@ -52,7 +52,6 @@ tr:hover td>svg,tr[data-selected] td>svg {transform:translateX(2px);color:var(--
 input::placeholder {color:#62708a;opacity:1}
 .order-form input[aria-invalid=true] {border-color:var(--danger)}
 .order-form :is(div,p)[role=alert] {background:#fff0f2;color:var(--danger);padding:10px 12px;border-radius:8px;line-height:1.45;overflow-wrap:anywhere}
-.order-form [aria-pressed] {transition:background-color var(--motion),box-shadow var(--motion),color var(--motion)}
 .order-form [aria-pressed=true] {box-shadow:0 2px 6px #245cc934}
 .order-form {display:grid;grid-template-columns:minmax(0,1fr);gap:17px}
 .order-form label {display:grid;gap:7px;font-weight:550;min-width:0}
@@ -65,8 +64,8 @@ input::placeholder {color:#62708a;opacity:1}
  .empty-art {width:108px;position:relative}
 .empty-art>svg {width:100%;height:auto}
 .overlay,.sheet {position:fixed;inset:0;z-index:10}
-.overlay {background:rgb(14 26 49 / .39);animation:fade 180ms}
-.sheet {left:auto;overflow:auto;overscroll-behavior:contain;background:var(--surface);width:min(480px,100vw);box-shadow:-15px 0 60px #13284929;padding:0 25px 26px;animation:slide var(--panel-motion) var(--ease);scroll-padding-top:80px}
+.overlay {background:rgb(14 26 49 / .39)}
+.sheet {left:auto;overflow:auto;overscroll-behavior:contain;background:var(--surface);width:min(480px,100vw);box-shadow:-15px 0 60px #13284929;padding:0 25px 26px;scroll-padding-top:80px}
 .sheet-head {position:sticky;z-index:2;top:0;background:inherit;display:flex;justify-content:space-between;align-items:center;padding:15px 0;border-bottom:1px solid var(--line);margin-bottom:20px}
 .sheet-head h2 {font-size:21px}
 .sheet-head button {margin-right:-7px}
@@ -75,7 +74,7 @@ input::placeholder {color:#62708a;opacity:1}
 .finder input {height:44px;background:var(--soft)}
 .finder h3 {color:var(--muted);font-size:13px}
 .finder button svg {color:var(--muted)}
-.sheet.menu-sheet {left:0;right:auto;background:var(--graphite);color:#fff;width:min(342px,91vw);padding-inline:19px;animation-name:menu-in}
+.sheet.menu-sheet {left:0;right:auto;background:var(--graphite);color:#fff;width:min(342px,91vw);padding-inline:19px}
 .menu-sheet .sheet-head {border-color:#ffffff25}
 .menu-sheet .button.ghost {color:white}
 .menu-sheet .button.ghost:hover {background:#ffffff18}

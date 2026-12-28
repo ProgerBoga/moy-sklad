@@ -10,6 +10,14 @@
   --page-rise: 9px;
   --page-handoff: .18;
   --page-ease: cubic-bezier(.2,.72,.24,1);
+  --sheet-in: 240ms;
+  --sheet-out: 165ms;
+  --sheet-shift: 24px;
+  --card-time: 220ms;
+  --card-rise: 3px;
+  --press-in: 85ms;
+  --press-out: 180ms;
+  --press-scale: .97;
 }
 
 /* Keep the content width steady when switching between long and short lists. */
@@ -18,7 +26,7 @@
 }
 
 @media (max-width: 900px), (pointer: coarse) {
-  :root { --reveal-rise: 8px; --page-rise: 5px }
+  :root { --reveal-rise: 8px; --page-rise: 5px; --sheet-shift: 12px }
 }
 
 @keyframes workspace-reveal {
@@ -84,4 +92,54 @@
   outline: 2px solid var(--accent);
   outline-offset: 4px;
   border-radius: 4px;
+}
+
+/* Radix uses distinct animation names to retain the portal until the exit ends. */
+@keyframes sheet-in {
+  from { opacity: 0; transform: translateX(var(--offset)) }
+}
+@keyframes sheet-out {
+  to { opacity: 0; transform: translateX(var(--offset)) }
+}
+@keyframes backdrop-out {
+  to { opacity: 0 }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* If motion is switched off mid-exit, Radix matches animationcancel by name.
+     Hide immediately and keep that name so the portal releases focus and scroll. */
+  .sheet[data-state="closed"] { display: none; animation-name: sheet-out !important }
+  .overlay[data-state="closed"] { display: none; animation-name: backdrop-out !important }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sheet { --offset: var(--sheet-shift) }
+  .menu-sheet { --offset: calc(-1 * var(--sheet-shift)) }
+  .sheet[data-state="open"] { animation: sheet-in var(--sheet-in) var(--page-ease) }
+  .overlay[data-state="open"] { animation: fade var(--sheet-in) var(--page-ease) }
+  .sheet[data-state="closed"] { animation: sheet-out var(--sheet-out) ease-in forwards }
+  .overlay[data-state="closed"] { animation: backdrop-out var(--sheet-out) ease-in forwards }
+
+  /* Individual transforms keep a press independent from the page reveal. */
+  .button.icon { --press-scale: .92 }
+  button:is(.card, .global-search, .alert, .data-row, .restock-toggle), .finder button { --press-scale: .99 }
+  :is(button, .button, nav a):not(:disabled, [aria-disabled="true"]):active {
+    --move-time: var(--press-in);
+    translate: 0 1px;
+    scale: var(--press-scale);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card:not(button):hover { border-color: #cdd8e9 }
+  button.card:enabled:hover { box-shadow: var(--raised); border-color: #b9cef2 }
+  .metric:hover .metric-name > svg { color: var(--action) }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  button.card { --move-time: var(--card-time) }
+  button.card:enabled:hover:not(:active) { translate: 0 calc(-1 * var(--card-rise)) }
+  .metric .glyph { transition: scale var(--card-time) var(--page-ease) }
+  .metric:hover:not(:active) .glyph { scale: 1.06 }
+  .metric:hover:not(:active) .metric-name > svg { transform: translate(2px,-2px) }
 }

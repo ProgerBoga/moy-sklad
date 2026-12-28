@@ -41,8 +41,10 @@
 
 body {font:14px/1.48 "Inter Variable",Arial,sans-serif;color:var(--ink);background:var(--soft);letter-spacing:-.012em;font-variant-numeric:tabular-nums}
 button,select,a,input[type=checkbox],summary {cursor:pointer}
-button,a,input,select,summary {
-  transition:background-color var(--motion),color var(--motion),border-color var(--motion),box-shadow var(--motion),transform var(--motion) var(--ease);
+button,a,input,select,summary,.card {
+  transition:background-color var(--motion),color var(--motion),border-color var(--motion),
+    box-shadow var(--motion) var(--ease),transform var(--motion) var(--ease),
+    translate var(--move-time,var(--press-out)) var(--page-ease),scale var(--move-time,var(--press-out)) var(--page-ease);
 }
 :focus-visible {outline:3px solid var(--accent);outline-offset:3px}
 main:focus {outline:none}
@@ -74,7 +76,7 @@ small,.details p,.order-form p {display:block;color:var(--muted);font-size:13px;
 .button.ghost:hover {background:var(--tint);color:var(--action)}
 .button.link-btn {color:var(--action)}
 .button.link-btn:hover {background:var(--tint)}
-.button:not(:disabled):active {transform:scale(.977);box-shadow:none}
+.button:not(:disabled):active {box-shadow:none}
 .button:disabled {opacity:.55;pointer-events:none}
 .card {min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
 
@@ -147,8 +149,6 @@ main {max-width:1640px;margin:auto;padding:0 var(--edge) 42px}
 @keyframes enter {from{opacity:.68;transform:translateY(4px)}}
 @keyframes bell {30%{transform:rotate(10deg)}70%{transform:rotate(-8deg)}}
 @keyframes fade {from{opacity:0}}
-@keyframes slide {from{opacity:.4;transform:translateX(18px)}}
-@keyframes menu-in {from{opacity:.6;transform:translateX(-16px)}}
 @media(min-width:901px){
   .compact {--rail:74px}
   .compact .rail :is(span,nav b,nav h3,.more svg:last-child),.compact nav a::after {display:none}

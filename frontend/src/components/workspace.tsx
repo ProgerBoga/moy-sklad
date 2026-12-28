@@ -99,12 +99,17 @@ function WorkspaceBody(props:PageProps & {account?:Live}) {
 function Dashboard({section, day, account}:PageProps & {account?:Live}) {
   const live = !!account;
   const name = account?.user.displayName ?? "Алексей Смирнов";
-  const [panel,setPanel] = useState<Panel | null>(null);
+  // Radix keeps the portal mounted through the exit. Keep the same title, side and form too.
+  const [sheet, setSheet] = useState<{ panel: Panel; open: boolean } | null>(null);
+  const panel = sheet?.panel;
+  const closePanel = useCallback(() => {
+    setSheet(current => current?.open ? { ...current, open: false } : current);
+  }, []);
   const trigger = useRef<HTMLElement | null>(null);
   const closeForNavigation = useCallback(() => {
     trigger.current = null;
-    setPanel(null);
-  }, []);
+    closePanel();
+  }, [closePanel]);
   const { active, page, main, go, skip, leaving } = useWorkspaceNavigation(section, closeForNavigation);
   const [compact, setCompact] = useState(false);
   const [expanded, setExpanded] = useState(extra.some(([id]) => id === active));
@@ -120,7 +125,10 @@ function Dashboard({section, day, account}:PageProps & {account?:Live}) {
   const alertKey = JSON.stringify(inventory.filter(p => p.onHand-p.reserved < p.min).map(p => [p.sku,p.onHand-p.reserved]));
   const summary = { live, items, inventory, received, taskCount: openTasks.length,
     expense: expenses.reduce((sum, e) => sum + e.amount, 0) };
-  const selected = typeof panel === "object" && panel ? items.find(o => o.id === panel.id) : null;
+  // A deleted draft disappears from the list before the panel has finished closing.
+  const selected = typeof panel === "object"
+    ? items.find(o => o.id === panel.id) ?? (sheet?.open ? null : panel)
+    : null;
 
   useEffect(() => {
     if (live) return;
@@ -167,16 +175,16 @@ function Dashboard({section, day, account}:PageProps & {account?:Live}) {
   }
   const date = live ? new Date() : new Date(day);
   function open(p: Panel) {
-    if (!panel && document.activeElement instanceof HTMLElement) trigger.current = document.activeElement;
-    setReset(false); setPanel(p);
+    if (!sheet?.open && document.activeElement instanceof HTMLElement) trigger.current = document.activeElement;
+    setReset(false); setSheet({ panel: p, open: true });
   }
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "k" || e.code === "KeyK")) {
         e.preventDefault();
-        if (document.activeElement instanceof HTMLElement && !document.querySelector('[role="dialog"]'))
-          trigger.current = document.activeElement;
-        setPanel(current => current ?? "search");
+        if (document.querySelector('[role="dialog"]')) return;
+        if (document.activeElement instanceof HTMLElement) trigger.current = document.activeElement;
+        setSheet({ panel: "search", open: true });
       }
     }
     window.addEventListener("keydown", shortcut);
@@ -267,16 +275,17 @@ function Dashboard({section, day, account}:PageProps & {account?:Live}) {
         </div>
       </main>
     </div>
-    <Dialog.Root open={panel !== null} onOpenChange={v => { if (!v) setPanel(null); }}>
+    <Dialog.Root open={!!sheet?.open} onOpenChange={v => { if (!v) closePanel(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="overlay"/>
-        <Dialog.Content className={panel === "menu" ? "sheet menu-sheet" : "sheet"} aria-describedby={undefined}
+        <Dialog.Content className={panel === "menu" ? "sheet menu-sheet" : "sheet"} aria-describedby={undefined} inert={!sheet?.open}
           onOpenAutoFocus={e => {
             const input = document.querySelector<HTMLInputElement>(".sheet input");
             if (input) { e.preventDefault(); input.focus(); }
           }}
           onCloseAutoFocus={e => {
             e.preventDefault();
+            setSheet(current => current?.open ? current : null);
             const target = trigger.current;
             if (!target) return; // Navigation moves focus to the new workspace.
             if (target.isConnected && target !== document.body && target.getClientRects().length) target.focus({preventScroll:true});
@@ -305,8 +314,8 @@ function Dashboard({section, day, account}:PageProps & {account?:Live}) {
               ? record({ kind, amount, id: selected.id, product: selected.product, customer: selected.customer })
               : record({ kind, amount, id: selected.id })}
             remove={async () => {
-            if (account) return account.send({kind:"delete",id:selected.id}, () => setPanel(null));
-            setDrafts(drafts.filter(o => o.id !== selected.id)); setPanel(null); return "";
+            if (account) return account.send({kind:"delete",id:selected.id}, closePanel);
+            setDrafts(drafts.filter(o => o.id !== selected.id)); closePanel(); return "";
           }}/>}
           {panel === "profile" && <div className="details"><h2>{name}</h2><p>{live?"Администратор":"Владелец"} · Основной склад</p>{account && <Button variant="outline" onClick={account.logout}>Выйти</Button>}</div>}
           {!live && (panel === "demo" || panel === "profile" || panel === "menu") &&

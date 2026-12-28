@@ -53,7 +53,6 @@
 .purple {--light:#f0ecff;--label:#6542c1}
 .red {--light:#ffedeb;--label:var(--danger)}
 .metric {position:relative;text-align:left;padding:16px clamp(16px,1.36vw,22px);display:flex;flex-direction:column;align-items:stretch}
-.metric:hover {box-shadow:var(--raised);border-color:#b9cef2}
 .metric-name {display:flex;align-items:center;font-size:14px;font-weight:560;gap:10px;color:#40506a}
 .metric-name>svg {margin-left:auto;color:#8794a9;transition:color var(--motion),transform var(--motion)}
 .glyph {width:34px;height:34px;background:var(--light);color:var(--label);border-radius:10px;display:grid;place-items:center;flex-shrink:0}
@@ -86,12 +85,9 @@
 .alert strong {font-weight:590}
 .alert small {font-size:13px;margin-top:3px}
 .alert+.alert {border-top:1px solid var(--line)}
-.alert:hover,.alert:hover>svg,.metric:hover .metric-name>svg {color:var(--action)}
+.alert:hover,.alert:hover>svg {color:var(--action)}
 .alert>svg {transition:transform var(--motion)}
-@media(hover:hover) and (prefers-reduced-motion:no-preference) {
-  .metric:hover {transform:translateY(-2px)}
-  .metric:active {transform:translateY(0)}
-  .metric:hover .metric-name>svg {transform:translate(1px,-1px)}
+@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
   .alert:hover>svg {transform:translateX(3px)}
 }
 
